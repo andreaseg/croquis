@@ -9,7 +9,8 @@ dependencies = [
     "pillow~=12.0",
     "toml~=0.10",
     "sv-ttk~=2.6",
-    "darkdetect~=0.8"
+    "darkdetect~=0.8",
+    "numpy~=2.2"
 ]
 
 [build-system]

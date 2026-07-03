@@ -46,6 +46,24 @@ controls.
 - **Random mirroring** of images during a session.
 - **Language** — English or Japanese, switchable from **Options... → General**
   (applies immediately, no restart needed).
+- **Hide watermark corner** — some reference bundles stamp a credit label into a
+  corner of every image. Per image set, in **Configure Images... → Imagesets**, toggle
+  "Hide watermark corner", pick which corner it's in, and choose one of two modes:
+  - **Detect & remove (statistical)** — optionally narrow the search box (blank/100%
+    searches the whole image), then stacks many images from that folder and
+    statistically isolates the *exact* pixels that are watermark ink (constant across
+    images) from the real photo underneath (which varies) — the result only touches
+    the watermark itself, not the surrounding picture. If it can't confidently tell
+    the two apart for some folder (e.g. a very plain, unvarying background), it
+    leaves those images untouched rather than guessing — use "Build & Check
+    Watermark Mask" to see which folders that affects. The statistics are
+    precomputed once and cached to disk; "Clear watermark cache" forces a fresh
+    pass, e.g. after replacing the images in a folder.
+  - **Crop it off** — a manual fallback for folders where detection can never be
+    confident (a plain background can be statistically identical to a watermark
+    everywhere near it, not just at its edges). Specify a fixed pixel width/height
+    to crop off the edges nearest the chosen corner — guaranteed clean since
+    nothing is guessed, at the cost of losing that strip of the image.
 - Packaged as a single `croquis.exe` — no Python install required to run it.
 
 ## Running it
@@ -102,6 +120,13 @@ tags = ["portrait", "male"]
 paths = [
     "Portraits/Male",
 ]
+hide_watermark = false
+watermark_mode = "mask"
+watermark_width_percent = 1.0
+watermark_height_percent = 1.0
+watermark_corner = "bottom-right"
+watermark_crop_width_px = 0
+watermark_crop_height_px = 0
 
 [category."Portrait"]
 tags = ["portrait"]
@@ -128,7 +153,18 @@ monochrome_default = false
   against `image_locations` (and the app's directory) — so `"Portraits/Male"` above
   resolves to `"images/Portraits/Male"` via the `images` location, or you can still use
   a full path directly. Each imageset shows up as a checkbox in the main menu; check as
-  many as you want before starting a session.
+  many as you want before starting a session. `hide_watermark`/`watermark_mode`/
+  `watermark_width_percent`/`watermark_height_percent`/`watermark_corner`/
+  `watermark_crop_width_px`/`watermark_crop_height_px` control watermark removal for
+  every image in that imageset — `watermark_corner` is one of `"bottom-right"`
+  (default), `"bottom-left"`, `"top-right"`, `"top-left"`. `watermark_mode = "mask"`
+  (default) does statistical detection within a search box (the width/height percents,
+  default `1.0`/`1.0` i.e. the whole image, optionally narrow it toward that corner);
+  `watermark_mode = "crop"` instead unconditionally crops `watermark_crop_width_px`/
+  `watermark_crop_height_px` pixels off the edges nearest that corner, no detection
+  involved. Editable via **Configure Images... → Imagesets**, including a "Build &
+  Check Watermark Mask" button (mask mode only) that reports which folders/
+  orientations couldn't get a confident result.
 - **`[category.<name>]`** — a one-click preset button in the main menu: clicking it
   checks every `[imageset]` whose tags are a superset of the category's tags. Useful for
   "give me everything tagged `figure`" without checking each image set by hand.

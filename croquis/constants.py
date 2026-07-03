@@ -83,6 +83,80 @@ SEPIA_REFERENCE_COLOR = (112, 66, 20)
 # stay neutral, only highlights pick up warmth, like graphite on paper.
 MONOCHROME_TINT_STRENGTH = 0.35
 
+# Statistical watermark detection/removal (watermark.py). Replaces an earlier
+# whole-region blur/darken approach - rejected twice on visual quality (read as
+# an obvious "patch" no matter how it was tuned, since it touched far more
+# pixels than the actual watermark ink). This instead stacks many images from
+# the same directory and uses per-pixel cross-image variance to isolate the
+# handful of pixels that are actually watermark ink, then inpaints only those.
+# If detection isn't confident, no treatment is applied at all (see
+# WATERMARK_CONFIDENCE_FALLBACK_THRESHOLD) - there is no blur/darken fallback.
+
+# Aspect ratio (width/height) is rounded to this many decimal places to group
+# same-orientation images of *different resolutions* into one statistics pass
+# (corner-anchored per-image box + resize to a shared reference size makes
+# them comparable) - see watermark.py's _aspect_bucket_key(). Coarse enough to
+# pool most of a real library's size variety, fine enough not to mix portrait
+# and landscape (which produced ghosting/misaligned masks when tried).
+WATERMARK_ASPECT_BUCKET_PRECISION = 1
+
+# Percentile of a bucket's own per-pixel variance used as the "typical
+# (non-watermark) background variance" baseline - a pixel's variance well
+# below this, relative to the rest of the region, suggests a constant overlay
+# rather than varying photo content.
+WATERMARK_VARIANCE_PERCENTILE = 75
+# Exponent on normalized brightness when combining with the variance signal -
+# suppresses low-variance-but-dark false positives from incidental recurring
+# background structure (e.g. a scene element that happens to look similar
+# across many samples), since watermark ink is reliably bright.
+WATERMARK_BRIGHTNESS_POWER = 0.5
+# The combined variance+brightness confidence score is renormalized by its own
+# this-percentile value so genuinely confident detections actually reach 1.0
+# instead of topping out around 0.6-0.9 (which left letters faintly but
+# legibly visible even after inpainting, confirmed empirically).
+WATERMARK_ALPHA_NORM_PERCENTILE = 99.5
+# Exponent applied after renormalization - <1 pushes mid-confidence pixels up
+# rather than leaving a long, ambiguous gray tail.
+WATERMARK_ALPHA_CURVE = 0.6
+# Threshold used to binarize the confidence score into a hard watermark/not
+# mask. A *soft*, continuous blend (no threshold) was tried first and still
+# left letters legible even at "high" confidence - binarizing (then
+# dilating back out via the morphological cleanup below) is what actually
+# erases them.
+WATERMARK_BINARY_THRESHOLD = 0.35
+
+# Iterative diffusion inpaint applied only to masked (watermark) pixels: each
+# pass blurs the working image, then re-injects the untouched original at
+# non-masked pixels, so real background information diffuses in from outside
+# the mask rather than the masked area just smearing itself. Tuned
+# empirically - a weaker radius=4/iterations=25 pass left letters legible.
+WATERMARK_INPAINT_ITERATIONS = 80
+WATERMARK_INPAINT_BLUR_RADIUS = 3
+
+# If more than this fraction of the search box ends up flagged as "watermark"
+# after the max sample retry, the detector doesn't trust itself - a uniform/
+# static background (e.g. a studio backdrop) is statistically indistinguishable
+# from a constant overlay, so trying to remove it would blur most of the
+# region. No mask is used in that case; the directory is reported as a warning
+# instead of guessing.
+WATERMARK_CONFIDENCE_FALLBACK_THRESHOLD = 0.3
+# Sample counts for the statistics pass - this is a one-time, disk-cached
+# precompute, not a hot path, so it's worth trying harder before giving up.
+# A low-confidence result on the initial (cheaper) sample is retried once at
+# the larger count before being reported as unconfident.
+WATERMARK_INITIAL_SAMPLE_COUNT = 150
+WATERMARK_MAX_SAMPLE_COUNT = 600
+# A bucket with fewer available images than this never attempts detection at
+# all (statistics from very few samples are unreliable) - reported directly as
+# a low-confidence warning.
+WATERMARK_MIN_BUCKET_SIZE = 20
+# How close (as a fraction of box width/height) flagged pixels need to get to
+# the search box's *inner* edges (the edges away from the anchor corner - the
+# other two already coincide with the image's own edge) to trigger a "the box
+# should be bigger" warning, since that suggests the real watermark extends
+# past what's configured.
+WATERMARK_BOUNDARY_WARNING_MARGIN = 0.02
+
 # Grid weights for the main menu's responsive layout, not pixel sizes.
 # Columns: [imagesets, mode, start button]
 MAIN_MENU_COL_WEIGHTS = [5, 3, 3]

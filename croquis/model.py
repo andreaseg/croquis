@@ -17,6 +17,30 @@ class Category:
 class ImageSet:
     tags: list[str]
     paths: list[str]
+    hide_watermark: bool = False
+    # "mask" = statistical detection/inpaint (watermark.py); "crop" = a manual
+    # fallback that just cuts the configured number of pixels off the edges
+    # nearest watermark_corner, no detection involved. For imagesets where the
+    # background is too visually consistent for cross-image variance to ever
+    # separate watermark ink from real content (confirmed possible - a plain
+    # studio backdrop can look statistically identical to a constant overlay
+    # everywhere near the watermark, not just at its edges), no box size makes
+    # detection reliable, so a guaranteed-clean manual crop is offered instead.
+    watermark_mode: str = "mask"
+    # 1.0 = search the whole image; a smaller value tightens the search box
+    # toward the configured corner. No separate "unset" representation needed -
+    # "whole image" is just the natural upper bound of these percent fields.
+    # Only used when watermark_mode == "mask".
+    watermark_width_percent: float = 1.0
+    watermark_height_percent: float = 1.0
+    watermark_corner: str = "bottom-right"
+    # Only used when watermark_mode == "crop" - pixels removed from the edges
+    # nearest watermark_corner (e.g. "bottom-right" crops watermark_crop_height_px
+    # off the bottom and watermark_crop_width_px off the right). Deliberately
+    # a fixed pixel count, not a percent - this is a manual "I measured this
+    # exactly in an image editor" fallback, not a proportional estimate.
+    watermark_crop_width_px: int = 0
+    watermark_crop_height_px: int = 0
 
 
 @dataclass

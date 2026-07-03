@@ -191,3 +191,60 @@ def test_monochrome_default_round_trips(tmp_path):
 
     assert loaded == config
     assert loaded.monochrome_default is True
+
+
+def test_watermark_fields_round_trip(tmp_path):
+    config = make_config()
+    config.imageset["a"].hide_watermark = True
+    config.imageset["a"].watermark_width_percent = 0.4
+    config.imageset["a"].watermark_height_percent = 0.2
+    path = str(tmp_path / "config.toml")
+
+    save_config(config, path)
+    loaded = load_config(path)
+
+    assert loaded == config
+    assert loaded.imageset["a"].hide_watermark is True
+    assert loaded.imageset["a"].watermark_width_percent == 0.4
+    assert loaded.imageset["a"].watermark_height_percent == 0.2
+
+
+def test_imageset_loads_with_watermark_defaults_when_missing():
+    imageset = ImageSet(**{"tags": ["male"], "paths": ["images/a"]})
+    assert imageset.hide_watermark is False
+    assert imageset.watermark_width_percent == 1.0
+    assert imageset.watermark_height_percent == 1.0
+    assert imageset.watermark_corner == "bottom-right"
+    assert imageset.watermark_mode == "mask"
+    assert imageset.watermark_crop_width_px == 0
+    assert imageset.watermark_crop_height_px == 0
+
+
+def test_watermark_crop_fields_round_trip(tmp_path):
+    config = make_config()
+    config.imageset["a"].hide_watermark = True
+    config.imageset["a"].watermark_mode = "crop"
+    config.imageset["a"].watermark_crop_width_px = 15
+    config.imageset["a"].watermark_crop_height_px = 250
+    path = str(tmp_path / "config.toml")
+
+    save_config(config, path)
+    loaded = load_config(path)
+
+    assert loaded == config
+    assert loaded.imageset["a"].watermark_mode == "crop"
+    assert loaded.imageset["a"].watermark_crop_width_px == 15
+    assert loaded.imageset["a"].watermark_crop_height_px == 250
+
+
+def test_watermark_corner_round_trips(tmp_path):
+    config = make_config()
+    config.imageset["a"].hide_watermark = True
+    config.imageset["a"].watermark_corner = "top-left"
+    path = str(tmp_path / "config.toml")
+
+    save_config(config, path)
+    loaded = load_config(path)
+
+    assert loaded == config
+    assert loaded.imageset["a"].watermark_corner == "top-left"

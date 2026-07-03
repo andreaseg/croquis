@@ -38,6 +38,8 @@ poetry run pytest croquis/tests/test_util.py::test_parse_timer  # single test
 poetry run pytest croquis/tests/test_model.py  # config/imageset/category helpers
 poetry run pytest croquis/tests/test_monochrome.py  # greyscale/sepia transform
 poetry run pytest croquis/tests/test_i18n.py  # translate() + ja catalog consistency
+poetry run pytest croquis/tests/test_watermark.py  # statistical watermark detection/inpaint
+poetry run pytest croquis/tests/test_watermark_cache.py  # per-directory watermark mask cache
 poetry run ruff format      # format (== make format)
 poetry run ruff check       # lint — expect a large pre-existing count from the
                              # wildcard-import style below; don't try to fix those
@@ -73,7 +75,12 @@ the active screen's handlers are live).
   (`ttk.Radiobutton`s bound to one `StringVar` — native mutual-exclusion, no manual
   highlight-color toggling), "Start Session" merges the checked imagesets' tags/paths
   (`model.merge_imagesets`) and hands off to `session.start_session(...)`, passing
-  `self.config.image_locations` through for path resolution. A `ttk.Checkbutton`
+  `self.config.image_locations` through for path resolution. **`watermark.
+  build_watermark_appliers()` is called on the pre-merge `ImageSet` objects**
+  (`self.imagesets[name] for name in picked_imagesets`), before `merge_imagesets()`
+  pools them — see `model.py`'s note on why per-imageset identity can't survive that
+  merge, and `watermark.py`'s note below for what this call actually does. A
+  `ttk.Checkbutton`
   ("Monochrome") above the Start Session button is a plain runtime `BooleanVar` on
   `MainMenuApp`, seeded from `Config.monochrome_default` (`__init__`'s
   `BooleanVar(value=config.monochrome_default)`) but not itself written back to
@@ -123,7 +130,19 @@ the active screen's handlers are live).
   `monochrome.apply_monochrome()` (if `self.monochrome`) in the same branch as the
   mirror transform, i.e. once per image *load*, cached on `self._image_file` — not
   once per resize-redraw, since it's deterministic and resizing reuses the cached,
-  already-transformed image.
+  already-transformed image. `WatermarkApplier.apply()` (if
+  `self._watermark_applier_for(path)` finds a match) runs in that same branch too, but
+  **before** the mirror step specifically — the watermark's pixel position is fixed
+  relative to the *source file* on disk, and mirroring flips left/right, so applying
+  after mirroring would target the now-empty opposite corner instead. `watermark_map:
+  dict[str, WatermarkApplier]` (resolved/normalized folder path -> applier) is built
+  once per session start (see `watermark.py`'s note below) and passed in via
+  `start_session(...)`; `_watermark_applier_for(path)` does a
+  `normalize_path(path).startswith(folder + os.sep)` prefix match against it, since
+  individual image paths in `self.imageset` have no other way to reference which
+  imageset/folder they came from. `WatermarkApplier.apply()` itself is a no-op (returns
+  the image unchanged) whenever there's no confident mask for that image's aspect ratio
+  — there is no blur/darken fallback, see `watermark.py`.
   **Pause is a menu, not a toggle button:** there's no separate ⏸/▶ pair anymore —
   Escape (or `keybindings['menu']`), Space, or the ☰ burger button (top-left, corner-
   anchored via `canvas.create_window(BUTTON_EDGE_OFFSET, BUTTON_EDGE_OFFSET,
@@ -191,6 +210,99 @@ the active screen's handlers are live).
   ~13% of the range), which breaks exact luminance preservation right at the extreme
   highlights — expected and visually fine (mimics real sepia photos blowing out
   highlights), not a bug to fix.
+- `croquis/watermark.py` + `croquis/watermark_cache.py` — statistical watermark
+  detection and removal. **This replaced an earlier whole-region blur/darken approach
+  that was rejected by the user twice on visual quality** ("obvious and distracting,"
+  then, after an adaptive blur/darken redesign, "like someone took all the pictures
+  with their thumb in front of the camera") — any *uniform* treatment across a whole
+  region reads as an artificial patch no matter how it's tuned, since it touches far
+  more pixels than the actual watermark ink. There is now **no blur/darken fallback at
+  all** — if detection isn't confident, the image is shown unmodified and the config
+  editor reports a warning instead of guessing.
+  **The core idea**: a given imageset's watermark is the same logo/text stamped at the
+  same relative position on every image, so stacking many images from the same
+  directory and looking at *per-pixel cross-image variance* isolates almost exactly
+  which pixels are watermark ink (constant across the stack) versus real photo content
+  (which varies) — confirmed empirically against the real "Underwater Floating Female
+  Poses (small)" imageset, where this isolates the watermark to a tight, letter-shaped
+  mask covering ~10% of the search region instead of the whole region, and an iterative
+  diffusion inpaint on just those pixels removes the text almost invisibly (everything
+  else in the corner is pixel-identical to the source). **This only works when the
+  background is actually varied enough** — confirmed on the real "Power and Grace
+  Female Art Poses (small)" imageset, whose near-static studio backdrop is
+  statistically indistinguishable from a constant overlay, so the same math flags most
+  of the region instead. `WATERMARK_CONFIDENCE_FALLBACK_THRESHOLD` (the fraction of the
+  region a bucket ends up flagging) is the gate between "trust this mask" and "leave it
+  alone, report a warning" — see `_attempt_bucket_mask()`.
+  **`_aspect_bucket_key(size)`** (round `width/height` to `WATERMARK_ASPECT_BUCKET_PRECISION`
+  decimal places) is what lets images of *different resolutions* pool into one
+  statistics pass — each sample's own corner-anchored box (proportional to *its own*
+  resolution, preserving the confirmed "watermark scales with image size" behavior) is
+  resized to a shared reference size before stacking, rather than requiring an exact
+  pixel-size match (the real library rarely has one — up to 7 distinct sizes in a
+  single folder). Bucketing by *aspect ratio first* is what keeps this alignment sane:
+  naively resizing crops across *different* aspect ratios (portrait mixed with
+  landscape) smeared the watermark across two offset positions during prototyping —
+  ghosting, not a mask.
+  **`_compute_alpha_mask()`** is the actual per-pixel confidence pipeline (cross-image
+  variance vs. the region's own typical variance, combined with brightness since
+  watermark ink is reliably bright, denoised, then **binarized and morphologically
+  opened+dilated** before a final soft feather). The binarize step matters — a
+  continuous soft blend (no hard threshold) was tried first and left letters legible
+  even at "high" confidence, since anti-aliased edges only ever score moderately; only
+  binarizing and then dilating back out to reclaim those edges actually erases the
+  text. See `constants.py`'s `WATERMARK_*` comments for what each tuning step is for.
+  **`apply_mask()`** is the removal itself: iterative diffusion inpaint restricted to
+  the mask — each pass blurs the working crop, then re-blends toward the *original* at
+  low-alpha (non-watermark) pixels, so real background information diffuses in from
+  outside the mask rather than the masked area just smearing itself in place.
+  **Retry before giving up**: `_build_bucket_mask()` tries
+  `WATERMARK_INITIAL_SAMPLE_COUNT` samples first and, if not confident, retries once at
+  up to `WATERMARK_MAX_SAMPLE_COUNT` — this is a one-time, disk-cached precompute, not
+  a hot path, so there's no reason to settle for a smaller sample if a bigger one might
+  resolve it (confirmed on the real Underwater imageset: some aspect buckets only
+  became confident at the larger retry count).
+  **`_boundary_warnings()`** checks whether flagged pixels touch the search box's
+  *inner* edges (the two edges away from the anchor corner — the other two already
+  coincide with the image's own edge and can't grow) and reports `"grow_width"`/
+  `"grow_height"` if so, since that suggests the real watermark extends past the
+  configured box. Skipped for a dimension already at 100% (nothing left to grow into).
+  **Caching (`watermark_cache.py`) is per resolved *directory*, not per imageset** (so
+  multiple imagesets referencing the same folder share one cache entry), keyed by a
+  short hash of the normalized directory path — `<hash>.json` (the `(width_percent,
+  height_percent, corner)` settings it was built with, plus per-bucket confidence/
+  warnings) and `<hash>_<bucket>.png` (the alpha mask itself, only for confident
+  buckets). **Deliberately has no import from `watermark.py`** — it only reads/writes
+  plain JSON + PNG files with no knowledge of `BucketResult`/`WatermarkApplier`;
+  `watermark.py` is the only caller and does the translation, which avoids a
+  `watermark.py <-> watermark_cache.py` import cycle (`watermark.py`'s own
+  orchestration function, `build_watermark_appliers()`, needs to call into the cache
+  layer). A cache hit requires the stored box settings to match the imageset's
+  *current* config — changing width/height/corner in the editor auto-invalidates
+  without the user needing to know to clear anything manually; `clear_cache_for_
+  directories()` is the explicit, manual version, wired to config_editor.py's "Clear
+  watermark cache" button (resolves the *currently selected* imageset's own paths, so
+  clearing is scoped per-imageset even though storage is per-directory, per explicit
+  user direction).
+  **Why `numpy` is a dependency now** — this is the one place in the codebase that
+  needs it (cross-image variance across a stack of ~150-600 sample crops, computed via
+  Pillow alone, would be far too slow to run at all).
+  **`CropApplier` is a second, manual fallback mode** (`ImageSet.watermark_mode ==
+  "crop"`), for imagesets where statistical detection can *never* be confident no
+  matter how the search box is tuned — confirmed on the real "Power and Grace" set:
+  even a hand-measured box drawn to the watermark's exact pixel bounding box still
+  flagged 70% of the region, because the plate/backdrop surface itself has low
+  cross-image variance *everywhere* nearby, not just at some excludable edge —
+  narrowing or offsetting the box can't separate two things that are both
+  statistically "constant" by the same measure. `CropApplier.apply()` just crops a
+  fixed pixel margin (`watermark_crop_width_px`/`watermark_crop_height_px`, deliberately
+  pixels, not a percent - a manual "I measured this in an image editor" input, not a
+  proportional estimate) off the edges nearest `watermark_corner`, e.g. `"bottom-
+  right"` crops the bottom and the right. Guaranteed clean (nothing is guessed) at the
+  cost of losing that strip of real image content. `build_watermark_appliers()`
+  branches on `watermark_mode` *before* touching the cache or directory-scanning
+  machinery at all — crop mode needs neither, since there's nothing to detect or
+  remember between runs.
 - `croquis/model.py` — dataclasses for `config.toml`: `Config`, `Mode`, `ImageSet`,
   `Category`. Deserialization is hand-rolled in `__post_init__` (dict → dataclass), not a
   library; serialization is `save_config`/`load_config` (`dataclasses.asdict()` +
@@ -229,6 +341,33 @@ the active screen's handlers are live).
   `zen_mode` — it only seeds `MainMenuApp.monochrome_var`'s initial checked state (see
   `main_menu.py` above), it isn't itself mutated when the checkbox is toggled during a
   session.
+  **`ImageSet.hide_watermark`/`watermark_width_percent`/`watermark_height_percent`/
+  `watermark_corner`** (defaults `False`/`1.0`/`1.0`/`"bottom-right"`) are per-imageset,
+  not per-`Config` — same no-migration-needed reasoning applies since
+  `Config.__post_init__` already does `ImageSet(**v)` per dict entry, so an old
+  `config.toml` missing these keys just gets the dataclass defaults. The percent fields
+  default to `1.0` ("whole image") rather than a pre-narrowed box — searching the whole
+  image is the safer default since a too-small box would just never contain the
+  watermark, and `1.0` needs no separate "unset" representation (no `Optional`, no
+  sentinel) since it's just the natural upper bound of the existing percent fields.
+  `watermark_corner` is unvalidated at the dataclass level (same pattern as
+  `theme`/`language`) — `watermark.corner_box()` is the one place that interprets it,
+  falling back to `"bottom-right"` for anything unrecognized.
+  `watermark_mode: str = "mask"` (`"mask"` | `"crop"`) picks between statistical
+  detection and the manual `CropApplier` fallback (see `watermark.py`'s note above);
+  `watermark_crop_width_px`/`watermark_crop_height_px` (both default `0`, a no-op)
+  are only meaningful in `"crop"` mode.
+  **`build_watermark_map` used to live in this file** (to avoid a `util.py -> model.py`
+  circular import) but has **moved to `watermark.py` as `build_watermark_appliers`** —
+  it grew from "build a small dict of percentages" into full statistical detection with
+  disk caching, which belongs with the rest of that logic; the circular-import concern
+  that originally justified keeping it in `model.py` doesn't apply to `watermark.py`
+  (see its note below). The underlying reason the function needs to run on *pre-merge*
+  `ImageSet`s at all is unchanged: **per-ImageSet identity does not survive
+  `merge_imagesets()`** — that function pools every selected imageset's `paths`/`tags`
+  into one flat, origin-less `ImageSet`, and by the time `SessionApp.load_image(path,
+  mirror)` runs, `path` is a bare string with no way to trace back to which imageset it
+  came from.
 - `croquis/constants.py` — every layout/color magic number plus `DEFAULT_CONFIG` (the
   TOML template written out on first run). Keep `DEFAULT_CONFIG` in sync with `Config`'s
   fields — a first run with no `config.toml` constructs `Config(**toml.loads(DEFAULT_CONFIG))`
@@ -303,6 +442,49 @@ the active screen's handlers are live).
   `_build_folder_list()` (shared by the per-imageset paths list and the Image Locations
   tab) uses a positional synthetic iid (`str(index)`, regenerated on every refresh)
   rather than the path string itself, for exactly this reason.
+  The per-imageset "Hide watermark corner" checkbox + width/height percent `ttk.Entry`
+  fields (in `open_imageset_editor`'s imageset form, right after "Folders:") use two
+  different validation strategies for the same underlying fields, deliberately:
+  `commit_imageset_form()` (called on every selection change, i.e. mid-typing) uses
+  `_parse_percent_or_default()`, which silently falls back to the previous value on
+  invalid/out-of-range text rather than erroring — switching imagesets shouldn't blow
+  up over a half-typed number. `on_save()` uses the stricter `_parse_percent_strict()`
+  (returns `None` instead of falling back) against the *currently selected* imageset's
+  raw field text specifically, showing an inline `error_var` message and aborting the
+  save — the other imagesets' values are already safely committed as floats from
+  earlier selection changes, so only the in-progress one needs a final gate. **Both
+  parsers treat a blank string as `1.0`** ("whole image"), not as invalid input — the
+  search box is optional, and blank is its valid empty state, not a fallback case.
+  The corner picker (`watermark_corner_var`) follows `language_var`'s reverse-lookup
+  pattern (`WATERMARK_CORNER_LABEL_TEXT`/`WATERMARK_CORNERS`): the `ttk.OptionMenu`
+  shows a *translated* label, but the canonical English string is what's stored on the
+  model — unlike `LANGUAGE_LABELS`, these are ordinary UI text (not a language naming
+  itself in its own script), so they do go through `translate()`.
+  **"Build & Check Watermark Mask"** runs `watermark.build_watermark_appliers()`
+  synchronously, scoped to just the *currently selected* imageset (after committing its
+  in-progress form fields first, so it reflects what's currently typed even if not yet
+  saved) — this is the discoverable way a user finds out whether detection actually
+  worked without needing to start a whole session first; results render as inline text
+  (`watermark_status_var`, a wrapped multi-line label — never `show_error_modal`, same
+  reasoning as everywhere else in this file) built by `_format_watermark_warning()`,
+  one line per directory/bucket that has a warning, or a plain success message if none.
+  **"Clear watermark cache"** calls `watermark_cache.clear_cache_for_directories()`
+  against every directory the *selected* imageset's `paths` resolve to — invalidation
+  is exposed per-imageset in the UI even though the underlying cache is stored per
+  resolved directory (see `watermark.py`'s note above), per explicit user direction.
+  **The mode `ttk.Radiobutton` pair** (`watermark_mode_var`, values `"mask"`/`"crop"`
+  directly, not a translated-label reverse lookup like the corner `OptionMenu` needs)
+  switches between the statistical fields above and two plain pixel `ttk.Entry` fields
+  for `CropApplier`'s `watermark_crop_width_px`/`watermark_crop_height_px` - both
+  field groups are always visible regardless of the selected mode (only the relevant
+  one is read on save/commit) rather than conditionally shown/hidden, consistent with
+  this codebase's established aversion to visibility-toggling widget bugs (see the
+  Tkinter geometry manager gotcha note near the top of this file). `on_save()`
+  validates whichever group is active: the percent fields via `_parse_percent_strict()`
+  as before, or the crop fields via `_parse_nonneg_int_strict()` (whole number, `>=
+  0`). "Build & Check Watermark Mask" is a no-op in crop mode (nothing to detect) -
+  it short-circuits with an inline status message rather than attempting to build a
+  cache entry crop mode will never use.
   `open_options_editor` also has a Keybindings tab (`ttk.Notebook`, alongside the
   existing General tab) for `menu`/`prev`/`next`: each row's "Change..." button opens a
   small blocking modal (`Toplevel` + `grab_set()` + `bind("<Key>", ...)` +
@@ -408,8 +590,10 @@ per the current `main_menu.py` pattern — reuse one set of widgets and update t
 instead of building one widget set per item and toggling visibility.
 
 **Testing Tkinter code without a display:** `croquis/tests/` covers pure logic only
-(`test_util.py`, `test_model.py`, `test_monochrome.py`, `test_i18n.py`) — no GUI tests
-are checked in. `test_i18n.py` includes a consistency check — for every key in
+(`test_util.py`, `test_model.py`, `test_monochrome.py`, `test_i18n.py`,
+`test_watermark.py`, `test_watermark_cache.py`) — no GUI tests are checked in.
+`test_i18n.py` includes a
+consistency check — for every key in
 `locales.ja.TRANSLATIONS`, the set of `{placeholder}` names in the English key must
 match the set in the Japanese value (via `re.findall(r"\{(\w+)\}", ...)`) — catching a
 translator typo (e.g. `{new_key}` vs `{key}`) that would otherwise only surface as a
