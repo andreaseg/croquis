@@ -37,7 +37,7 @@ BUTTON_EDGE_OFFSET = 8
 
 EXTEND_TIMER_SECONDS = 30
 
-ZEN_REVEAL_SECONDS = 3  # brief overlay duration on new image / unpause / extend timer
+ZEN_REVEAL_SECONDS = 10  # brief overlay duration on new image / unpause / extend timer
 
 # Tiered (duration_threshold, reveal_seconds) pairs, checked in order via
 # util.zen_reveal_threshold() - the countdown becomes persistently visible once
@@ -183,6 +183,7 @@ timers = "30s 30s 30s 1m 1m 1m 2m 2m 5m 10m"
 
 [mode.classroom]
 manual = "True"
+manual_limit = 0
 
 [imageset.example1]
 tags = ["example"]

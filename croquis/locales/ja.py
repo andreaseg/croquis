@@ -21,6 +21,7 @@ TRANSLATIONS: dict[str, str] = {
     "Back to menu": "メニューに戻る",
     "[PAUSED]": "【ポーズ中】",
     "Resume": "再開",
+    "Skip": "スキップ",
     "Skip / Exclude Image": "スキップ／画像を除外",
     "Extend Timer (+{n}s)": "タイマーを延長 (+{n}秒)",
     "Quit to Menu": "メニューへ戻る",
@@ -53,6 +54,10 @@ TRANSLATIONS: dict[str, str] = {
     "Rename mode": "モード名を変更",
     "Manual (click to advance)": "手動（クリックで進む）",
     "Timers (e.g. '3*30s 2m 5m'):": "タイマー（例: '3*30s 2m 5m'）:",
+    "Limit (manual mode, 0 = unlimited):": "上限（手動モード、0で無制限）:",
+    "Limit must be a whole number of images (0 or more).": (
+        "上限は0以上の整数（画像数）で入力してください。"
+    ),
     "Default mode:": "デフォルトモード:",
     "(no modes)": "（モードなし）",
     "Open menu / pause": "メニューを開く／ポーズ",

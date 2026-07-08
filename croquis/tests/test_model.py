@@ -106,6 +106,23 @@ def test_mode_get_label_translates_header():
     assert header == "手動"
 
 
+def test_mode_manual_limit_defaults_to_unlimited_when_missing():
+    mode = Mode(**{"manual": "True"})
+    assert mode.manual_limit == 0
+
+
+def test_mode_manual_limit_round_trips(tmp_path):
+    config = make_config()
+    config.mode["Classroom"].manual_limit = 10
+    path = str(tmp_path / "config.toml")
+
+    save_config(config, path)
+    loaded = load_config(path)
+
+    assert loaded == config
+    assert loaded.mode["Classroom"].manual_limit == 10
+
+
 def test_keybindings_and_excluded_images_round_trip(tmp_path):
     config = make_config()
     config.keybindings = {"menu": "Escape", "prev": "a", "next": "d"}

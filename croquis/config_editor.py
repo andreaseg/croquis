@@ -373,6 +373,7 @@ def open_options_editor(
         mode = working.mode[name]
         mode.manual = manual_var.get()
         mode.timers = timers_var.get()
+        mode.manual_limit = _parse_nonneg_int_or_default(limit_var.get(), mode.manual_limit)
 
     def on_select_mode(name: str | None):
         commit_form()
@@ -380,10 +381,12 @@ def open_options_editor(
         if name is None:
             manual_var.set(False)
             timers_var.set("")
+            limit_var.set("0")
             return
         mode = working.mode[name]
         manual_var.set(mode.manual)
         timers_var.set(mode.timers)
+        limit_var.set(str(mode.manual_limit))
 
     def on_add_mode():
         name = _prompt_unique_name(
@@ -454,6 +457,12 @@ def open_options_editor(
     ).pack(anchor=W, pady=(8, 0))
     timers_var = StringVar(value="")
     ttk.Entry(form_frame, textvariable=timers_var, width=40).pack(anchor=W)
+
+    ttk.Label(
+        form_frame, text=translate("Limit (manual mode, 0 = unlimited):", language)
+    ).pack(anchor=W, pady=(8, 0))
+    limit_var = StringVar(value="0")
+    ttk.Entry(form_frame, textvariable=limit_var, width=8).pack(anchor=W)
 
     ttk.Label(form_frame, text=translate("Default mode:", language)).pack(
         anchor=W, pady=(16, 0)
@@ -542,6 +551,12 @@ def open_options_editor(
     _build_error_label(window, error_var)
 
     def on_save():
+        if _parse_nonneg_int_strict(limit_var.get()) is None:
+            error_var.set(
+                translate("Limit must be a whole number of images (0 or more).", language)
+            )
+            return
+
         commit_form()
 
         if not re.match(r"^\d+x\d+$", dimensions_var.get().strip()):

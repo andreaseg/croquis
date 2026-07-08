@@ -48,6 +48,9 @@ class Mode:
     timers: str = ""
     default: bool = False
     manual: bool = False
+    # 0 = unlimited (show every available image, the pre-existing behavior).
+    # Only meaningful when manual is True.
+    manual_limit: int = 0
 
     def __post_init__(self):
         self.default = parse_bool(self.default)

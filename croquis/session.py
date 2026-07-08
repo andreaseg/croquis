@@ -29,6 +29,7 @@ class SessionApp:
         zen_mode: bool = False,
         language: str = "en",
         watermark_map: dict[str, WatermarkApplier | CropApplier] | None = None,
+        image_pool: Iterable[str] = (),
     ):
         self.tk = tk
         self.timer = SessionApp.NOT_SET
@@ -41,6 +42,7 @@ class SessionApp:
         self.zen_mode = zen_mode
         self.language = language
         self.watermark_map = watermark_map or {}
+        self.image_pool = list(image_pool)
         self._zen_reveal_until: float = 0.0
         self._zen_reveal_after_id: str | None = None
         self._tick_after_id: str | None = None
@@ -57,6 +59,7 @@ class SessionApp:
         self.image_widget: int | None = None
         self.menu_button_widget: int | None = None
         self.resume_button_widget: int | None = None
+        self.skip_button_widget: int | None = None
         self.exclude_button_widget: int | None = None
         self.extend_timer_button_widget: int | None = None
         self.quit_button_widget: int | None = None
@@ -237,7 +240,7 @@ class SessionApp:
         # Only the buttons actually shown by open_menu() get a slot, in
         # display order - so a mode without Extend Timer (manual sessions)
         # doesn't leave a gap where that button would've been.
-        buttons = [self.resume_button_widget, self.exclude_button_widget]
+        buttons = [self.resume_button_widget, self.skip_button_widget, self.exclude_button_widget]
         if not self.is_manual:
             buttons.append(self.extend_timer_button_widget)
         buttons.append(self.quit_button_widget)
@@ -249,7 +252,7 @@ class SessionApp:
                 self.height / 2 + MENU_BUTTON_Y_OFFSET + i * MENU_BUTTON_SPACING,
             )
 
-    def go_to_image(self, new_index: int) -> bool:
+    def go_to_image(self, new_index: int, force_reload: bool = False) -> bool:
         if new_index < 0:
             return False
         previous_index = self.index
@@ -273,7 +276,7 @@ class SessionApp:
 
         path, time, is_mirrored = self.imageset[new_index]
 
-        if new_index != previous_index:
+        if new_index != previous_index or force_reload:
             self.timer = time
             self.zen_reveal()
 
@@ -308,6 +311,7 @@ class SessionApp:
         self.canvas.itemconfigure(self.pause_background_widget, state=NORMAL)
         self.canvas.itemconfigure(self.pause_text_widget, state=NORMAL)
         self.canvas.itemconfigure(self.resume_button_widget, state=NORMAL)
+        self.canvas.itemconfigure(self.skip_button_widget, state=NORMAL)
         self.canvas.itemconfigure(self.exclude_button_widget, state=NORMAL)
         self.canvas.itemconfigure(self.quit_button_widget, state=NORMAL)
         self.canvas.itemconfigure(self.menu_button_widget, state=HIDDEN)
@@ -322,6 +326,7 @@ class SessionApp:
         self.canvas.itemconfigure(self.pause_background_widget, state=HIDDEN)
         self.canvas.itemconfigure(self.pause_text_widget, state=HIDDEN)
         self.canvas.itemconfigure(self.resume_button_widget, state=HIDDEN)
+        self.canvas.itemconfigure(self.skip_button_widget, state=HIDDEN)
         self.canvas.itemconfigure(self.exclude_button_widget, state=HIDDEN)
         self.canvas.itemconfigure(self.quit_button_widget, state=HIDDEN)
         self.canvas.itemconfigure(self.extend_timer_button_widget, state=HIDDEN)
@@ -332,6 +337,19 @@ class SessionApp:
             self.canvas.itemconfigure(self.prev_widget, state=NORMAL)
             self.canvas.itemconfigure(self.next_widget, state=NORMAL)
         self.zen_reveal()
+
+    def skip_current_image(self):
+        path, timer, _mirror = self.imageset[self.index]
+        print("SKIP", path)
+        if self.image_pool:
+            new_path = random.choice(self.image_pool)
+            new_mirror = bool(random.getrandbits(1))
+            self.imageset[self.index] = (new_path, timer, new_mirror)
+        self.close_menu()
+        # Same index, not a new one - force_reload is what makes the timer
+        # reset and Zen mode flash the replacement's info, since go_to_image()
+        # would otherwise treat this as a no-op (new_index == previous_index).
+        self.go_to_image(self.index, force_reload=True)
 
     def exclude_current_image(self):
         path, _, _ = self.imageset[self.index]
@@ -440,6 +458,7 @@ class SessionApp:
         self.canvas.delete(self.image_widget)
         self.canvas.delete(self.menu_button_widget)
         self.canvas.delete(self.resume_button_widget)
+        self.canvas.delete(self.skip_button_widget)
         self.canvas.delete(self.exclude_button_widget)
         self.canvas.delete(self.extend_timer_button_widget)
         self.canvas.delete(self.quit_button_widget)
@@ -473,15 +492,18 @@ def start_session(
     language: str = "en",
     watermark_map: dict[str, WatermarkApplier | CropApplier] | None = None,
 ):
+    available_images = images_in_path(imageset.paths, locations, excluded)
+    if not available_images:
+        raise Exception("No images found for the selected image set(s).")
+
     if mode.manual:
         manual_timer_placeholder = int(1)
-        available_images = images_in_path(imageset.paths, locations, excluded)
-        if not available_images:
-            raise Exception("No images found for the selected image set(s).")
         image_paths = [
             (path, manual_timer_placeholder, False) for path in available_images
         ]
         random.shuffle(image_paths)
+        if mode.manual_limit > 0:
+            image_paths = image_paths[: mode.manual_limit]
         print(f"Generated croquis plan of {len(image_paths)} images")
     else:
         image_paths = generate_random_image_sequence(
@@ -506,6 +528,7 @@ def start_session(
         zen_mode,
         language,
         watermark_map,
+        available_images,
     )
     app.imageset = image_paths
     app.main_menu_callback = callback
@@ -674,6 +697,9 @@ def start_session(
 
     app.resume_button_widget = _menu_overlay_button(
         translate("Resume", language), app.close_menu
+    )
+    app.skip_button_widget = _menu_overlay_button(
+        translate("Skip", language), app.skip_current_image
     )
     app.exclude_button_widget = _menu_overlay_button(
         translate("Skip / Exclude Image", language), app.exclude_current_image
