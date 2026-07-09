@@ -81,6 +81,7 @@ class SessionApp:
         tk.title(title)
 
         keybindings = keybindings or DEFAULT_KEYBINDINGS
+        self.keybindings = keybindings
         tk.bind(f"<{keybindings['menu']}>", lambda _e: self.toggle_menu())
         tk.bind("<space>", lambda _e: self.toggle_menu())
         # Always (re)bind prev/next, even outside manual mode - a previous
@@ -176,6 +177,16 @@ class SessionApp:
         self.image_resize = event
 
     def configure(self, event):
+        if self.has_ended:
+            # Defends against a stale <Configure> binding from a torn-down
+            # session firing later (e.g. a resize while sitting on the main
+            # menu) - delete_children() unbinds this, but this guard is a
+            # second line of defense against the same class of bug as
+            # tick()'s guard: a callback outliving the session it belonged
+            # to, which would otherwise reach go_to_image() -> load_image()
+            # and create a new, untracked canvas.create_image() that nothing
+            # ever cleans up.
+            return
         width = self.tk.winfo_width()
         height = self.tk.winfo_height()
         if (
@@ -253,6 +264,12 @@ class SessionApp:
             )
 
     def go_to_image(self, new_index: int, force_reload: bool = False) -> bool:
+        if self.has_ended:
+            # The single point every stale-callback path (configure(), a
+            # dangling manual-mode prev()/next() key, exclude/skip) funnels
+            # through on its way to load_image()'s canvas.create_image() -
+            # guarding here blocks the leak regardless of which binding fired.
+            return False
         if new_index < 0:
             return False
         previous_index = self.index
@@ -298,7 +315,7 @@ class SessionApp:
         return True
 
     def toggle_menu(self):
-        if self.index >= len(self.imageset):
+        if self.has_ended or self.index >= len(self.imageset):
             return  # session already ended, nothing to pause/menu for
         if self.is_paused:
             self.close_menu()
@@ -449,6 +466,24 @@ class SessionApp:
         if self._tick_after_id is not None:
             self.tk.after_cancel(self._tick_after_id)
             self._tick_after_id = None
+        # Unbind everything __init__ bound on tk - the same class of bug as
+        # the tick() fix above, but via event bindings instead of an after()
+        # timer: MainMenuApp never rebinds any of these, so left alone they
+        # stay live (bind() replaces per-sequence, so by construction only
+        # this instance's own handlers can be bound here - a later session's
+        # __init__ hasn't run yet). Left unbound, a stray <Configure> (e.g. a
+        # resize while sitting on the main menu) or, in manual mode, a
+        # leftover prev/next key press would call go_to_image() on this dead
+        # instance and leak a new, untracked canvas.create_image(). The
+        # has_ended guards in configure()/go_to_image()/toggle_menu() are a
+        # second line of defense in case anything else ever leaves a binding
+        # live some other way.
+        self.tk.unbind(f"<{self.keybindings['menu']}>")
+        self.tk.unbind("<space>")
+        self.tk.unbind(f"<{self.keybindings['prev']}>")
+        self.tk.unbind(f"<{self.keybindings['next']}>")
+        self.tk.unbind("<ButtonRelease-1>")
+        self.tk.unbind("<Configure>")
         self.canvas.delete(self.path_widget)
         self.canvas.delete(self.path_widget_shadow)
         self.canvas.delete(self.progress_widget)

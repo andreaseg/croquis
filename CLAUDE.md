@@ -117,6 +117,31 @@ the active screen's handlers are live).
   no way of knowing the orphaned item exists. `tick()` also has a belt-and-suspenders
   `if self.has_ended: return` guard at its top, matching `_apply_zen_visibility()`'s
   existing guard, in case any future path leaves a tick in flight some other way.
+  **The same symptom shipped again via a second, wider path: stale `tk.bind()`
+  event bindings**, not just the `after()` timer — `delete_children()` cancelled
+  the two `after()` handles but never called `tk.unbind()`, and `MainMenuApp`
+  never rebinds `<Configure>`/`<space>`/the prev/next keys/`<ButtonRelease-1>`
+  itself, so whichever `SessionApp` bound them last stays the live handler
+  indefinitely once the user is back at the main menu. Quitting *mid-sequence*
+  (so `self.index` is still `< len(self.imageset)`, unlike a natural end-of-
+  sequence exit) left every one of those bindings pointing at a torn-down
+  instance with a clear path to `go_to_image()` → `load_image()` →
+  `canvas.create_image(...)`: a stray `<Configure>` (any resize, including a
+  drag to a different-DPI monitor) via `configure()`/`redraw()`, or — with no
+  resize needed at all — a leftover Left/Right key press in a **manual**-mode
+  session, since `prev()`/`next()`'s only guard (`if not self.is_manual`)
+  doesn't care whether the instance itself is dead. Fixed the same
+  defense-in-depth way as the `tick()` fix: `delete_children()` now
+  `tk.unbind()`s all six sequences it bound in `__init__` (safe to do
+  unconditionally — `bind()` always *replaces* the previous handler per
+  sequence, so by the time a given instance's `delete_children()` runs, only
+  that instance's own handlers can still be bound; a newer session's
+  `__init__` hasn't run yet), and `configure()`/`go_to_image()`/`toggle_menu()`
+  each gained an `if self.has_ended: return` guard as a second line of
+  defense — `go_to_image()`'s guard in particular is the single choke point
+  every one of these stale paths (and any future one) funnels through on the
+  way to the leaking `create_image()` call, so it was the highest-leverage
+  place to put it.
   `go_to_image(new_index)` is the single state-transition point — it's used both for
   advancing/going back *and* for
   redrawing the current image on window resize, so it has to distinguish "new image"
