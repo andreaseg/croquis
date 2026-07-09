@@ -1,3 +1,4 @@
+from dataclasses import dataclass, field
 from typing import Callable, Iterable
 from tkinter import *
 from tkinter import ttk
@@ -15,6 +16,21 @@ from croquis.watermark import build_watermark_appliers
 from croquis.watermark_cache import default_cache_dir
 
 
+@dataclass
+class MenuSelection:
+    """Persists the user's imageset/mode/monochrome picks across MainMenuApp
+    instances - a fresh MainMenuApp is constructed every time the user
+    returns to the main menu (after a session or after Options/Configure
+    Images), which would otherwise silently lose the selection. `initialized`
+    gates the one-time random default (see start_main_menu()) - randomization
+    should only ever happen on the very first draw, never on a later return."""
+
+    initialized: bool = False
+    imagesets: set[str] = field(default_factory=set)
+    mode: str | None = None
+    monochrome: bool = False
+
+
 class MainMenuApp:
     def __init__(
         self,
@@ -23,6 +39,7 @@ class MainMenuApp:
         config: Config,
         config_path: str,
         main_menu_callback: Callable[[str], None],
+        selection: MenuSelection | None = None,
     ):
         self.tk: Tk = tk
         self.canvas: Canvas = canvas
@@ -36,6 +53,7 @@ class MainMenuApp:
         self.monochrome_var: BooleanVar = BooleanVar(value=config.monochrome_default)
         self.menu_frame: ttk.Frame | None = None
         self.menu_bar: Menu | None = None
+        self.selection = selection or MenuSelection()
 
         self.main_menu_callback = main_menu_callback
 
@@ -47,6 +65,12 @@ class MainMenuApp:
         tk.title("Croquis")
 
     def delete_children(self):
+        # Capture the live selection before this instance is discarded - the
+        # next MainMenuApp (built fresh on the next return to the main menu)
+        # restores from this instead of defaulting to nothing.
+        self.selection.imagesets = set(self.picked_imagesets)
+        self.selection.mode = self.mode_var.get()
+        self.selection.monochrome = self.monochrome_var.get()
         if self.menu_frame is not None:
             self.menu_frame.destroy()
             self.menu_frame = None
@@ -301,20 +325,38 @@ def start_main_menu(
     config: Config,
     config_path: str,
     callback: Callable[[str], None],
+    selection: MenuSelection | None = None,
 ):
     print("MAIN MENU")
 
-    app = MainMenuApp(tk, canvas, config, config_path, callback)
+    selection = selection or MenuSelection()
+    app = MainMenuApp(tk, canvas, config, config_path, callback, selection)
     app.draw_menu()
 
     default_mode = next(
         (name for name, mode in config.mode.items() if mode.default), None
     )
-    if default_mode:
-        app.mode_var.set(default_mode)
+
+    if not selection.initialized:
+        # First-ever draw only - every later return to the menu restores the
+        # previous selection instead (see MenuSelection's docstring).
+        selection.mode = default_mode
+        selection.monochrome = config.monochrome_default
+        if config.imageset:
+            selection.imagesets = {random.choice(list(config.imageset.keys()))}
+        selection.initialized = True
+
+    # Options/Configure Images may have renamed or removed a previously
+    # picked mode or imageset in the meantime - fall back rather than crash
+    # on a name that no longer exists.
+    mode_to_select = selection.mode if selection.mode in config.mode else default_mode
+    if mode_to_select:
+        app.mode_var.set(mode_to_select)
         app.select_mode()
 
-    if config.imageset:
-        initial_imageset = random.choice(list(config.imageset.keys()))
-        app.imageset_vars[initial_imageset].set(True)
-        app.toggle_imageset(initial_imageset)
+    for imageset_name in selection.imagesets:
+        if imageset_name in app.imageset_vars:
+            app.imageset_vars[imageset_name].set(True)
+            app.toggle_imageset(imageset_name)
+
+    app.monochrome_var.set(selection.monochrome)

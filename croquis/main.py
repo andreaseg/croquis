@@ -5,7 +5,7 @@ import os
 from croquis.util import *
 from croquis.constants import *
 from croquis.session import start_session
-from croquis.main_menu import start_main_menu
+from croquis.main_menu import start_main_menu, MenuSelection
 from croquis.error_modal import show_error_modal
 from croquis.model import *
 from croquis.theme import apply_theme
@@ -67,6 +67,12 @@ def _start():
     width, height = [int(s) for s in config.dimensions.split("x")]
 
     canvas = Canvas(tk, width=width, height=height, background=BACKGROUND_COLOR)
+
+    # Created once and reused across every "main_menu" re-entry via the
+    # select_state closure below, so the user's picks survive leaving and
+    # returning to the menu (session end, Options/Configure Images save) -
+    # only the very first draw gets a random default, see MenuSelection.
+    menu_selection = MenuSelection()
 
     def on_exclude_image(path: str):
         normalized = normalize_path(path)
@@ -135,6 +141,7 @@ def _start():
                 config,
                 CONFIG_PATH,
                 callback=select_state,
+                selection=menu_selection,
             )
 
         else:
