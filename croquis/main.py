@@ -9,8 +9,6 @@ from croquis.main_menu import start_main_menu, MenuSelection
 from croquis.error_modal import show_error_modal
 from croquis.model import *
 from croquis.theme import apply_theme
-from croquis.watermark import build_watermark_appliers
-from croquis.watermark_cache import default_cache_dir
 
 CONFIG_PATH = "config.toml"
 
@@ -83,14 +81,12 @@ def _start():
     def select_state(action: str):
         if action == "session":
             if picked_session in config.imageset:
-                source_imagesets = [config.imageset[picked_session]]
-                session = source_imagesets[0]
+                session = config.imageset[picked_session]
             elif picked_session in config.category:
                 matches = imagesets_matching_category(
                     config.imageset, config.category[picked_session]
                 )
-                source_imagesets = list(matches.values())
-                session = merge_imagesets(source_imagesets)
+                session = merge_imagesets(matches.values())
             else:
                 raise Exception(
                     f"'{picked_session}' not configured, add [imageset.{picked_session}] or [category.{picked_session}] to config.toml"
@@ -111,9 +107,6 @@ def _start():
             print("Picked from bundles:")
             for path in paths:
                 print(f" - {path}")
-            watermark_map, _warnings = build_watermark_appliers(
-                source_imagesets, config.image_locations, default_cache_dir(CONFIG_PATH)
-            )
             canvas.pack(fill="both", expand=True)
             start_session(
                 tk,
@@ -130,7 +123,6 @@ def _start():
                 on_exclude_image,
                 config.zen_mode,
                 config.language,
-                watermark_map,
             )
 
         elif action == "main_menu":

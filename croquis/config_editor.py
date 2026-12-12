@@ -5,10 +5,8 @@ from tkinter import Tk, Toplevel, StringVar, BooleanVar, END, LEFT, RIGHT, TOP, 
 from tkinter import simpledialog, messagebox, filedialog, ttk
 
 from croquis.model import *
-from croquis.util import parse_timer, shorten_to_location, resolve_image_path, normalize_path
+from croquis.util import parse_timer, shorten_to_location
 from croquis.i18n import translate
-from croquis.watermark import build_watermark_appliers
-from croquis.watermark_cache import default_cache_dir, clear_cache_for_directories
 
 # Starting sizes only - _grow_to_fit_content() grows the window to whatever
 # the fully-built content actually needs (varies with the active language),
@@ -20,20 +18,6 @@ ERROR_TEXT_COLOR = "#CC3333"
 # Language picker labels name each language in its own script, regardless of
 # the currently active UI language - not itself translated via translate().
 LANGUAGE_LABELS = {"en": "English", "ja": "日本語"}
-
-# Watermark corner picker: unlike LANGUAGE_LABELS, these are ordinary UI text
-# (not language names written in their own script), so they go through
-# translate() like every other label in this file - only the *English* keys
-# here are canonical/stored on the model, same reverse-lookup pattern as
-# language_var below.
-WATERMARK_CORNERS = ["bottom-right", "bottom-left", "top-right", "top-left"]
-WATERMARK_CORNER_LABEL_TEXT = {
-    "bottom-right": "Bottom-right",
-    "bottom-left": "Bottom-left",
-    "top-right": "Top-right",
-    "top-left": "Top-left",
-}
-
 
 def _build_tree_crud(
     parent: ttk.Frame,
@@ -131,36 +115,6 @@ def _refresh_tree(tree: ttk.Treeview, names: list[str], select: str | None = Non
         tree.see(select)
 
 
-def _parse_percent_or_default(text: str, default: float) -> float:
-    """Parses a whole-number percent string (e.g. "30") into a 0-1 fraction,
-    falling back to `default` on invalid/out-of-range input. A blank string is
-    valid (not a fallback case) and means "whole image" (1.0) - the watermark
-    search box is optional. Used for live updates as the user types; on_save()
-    uses _parse_percent_strict() to show an inline error instead of silently
-    falling back."""
-    if not text.strip():
-        return 1.0
-    try:
-        value = float(text)
-    except ValueError:
-        return default
-    if not (0 < value <= 100):
-        return default
-    return value / 100
-
-
-def _parse_percent_strict(text: str) -> float | None:
-    if not text.strip():
-        return 1.0
-    try:
-        value = float(text)
-    except ValueError:
-        return None
-    if not (0 < value <= 100):
-        return None
-    return value / 100
-
-
 def _parse_nonneg_int_or_default(text: str, default: int) -> int:
     try:
         value = int(text.strip())
@@ -179,43 +133,6 @@ def _parse_nonneg_int_strict(text: str) -> int | None:
     if value < 0:
         return None
     return value
-
-
-def _bucket_label(bucket_key: str) -> str:
-    try:
-        aspect = float(bucket_key)
-    except ValueError:
-        return bucket_key
-    if abs(aspect - 1.0) < 0.05:
-        return "square"
-    return "landscape" if aspect > 1.0 else "portrait"
-
-
-def _format_watermark_warning(warning, image_locations: list[str], language: str) -> str:
-    directory = shorten_to_location(warning.directory, image_locations)
-    bucket = translate(_bucket_label(warning.bucket), language)
-    if warning.kind == "low_confidence":
-        return translate(
-            "{directory} ({bucket}): no reliable watermark found - image shown unmodified.",
-            language,
-            directory=directory,
-            bucket=bucket,
-        )
-    if warning.kind == "grow_width":
-        return translate(
-            "{directory} ({bucket}): watermark may extend past the box - try a larger width %.",
-            language,
-            directory=directory,
-            bucket=bucket,
-        )
-    if warning.kind == "grow_height":
-        return translate(
-            "{directory} ({bucket}): watermark may extend past the box - try a larger height %.",
-            language,
-            directory=directory,
-            bucket=bucket,
-        )
-    return f"{directory} ({bucket}): {warning.kind}"
 
 
 def _prompt_unique_name(
@@ -648,28 +565,6 @@ def open_imageset_editor(
             tag.strip() for tag in imageset_tags_var.get().split(",") if tag.strip()
         ]
         imageset.paths = list(imageset_paths)
-        imageset.hide_watermark = watermark_var.get()
-        imageset.watermark_width_percent = _parse_percent_or_default(
-            watermark_width_var.get(), imageset.watermark_width_percent
-        )
-        imageset.watermark_height_percent = _parse_percent_or_default(
-            watermark_height_var.get(), imageset.watermark_height_percent
-        )
-        imageset.watermark_corner = next(
-            (
-                corner
-                for corner in WATERMARK_CORNERS
-                if translate(WATERMARK_CORNER_LABEL_TEXT[corner], language) == watermark_corner_var.get()
-            ),
-            "bottom-right",
-        )
-        imageset.watermark_mode = watermark_mode_var.get() if watermark_mode_var.get() in ("mask", "crop") else "mask"
-        imageset.watermark_crop_width_px = _parse_nonneg_int_or_default(
-            watermark_crop_width_var.get(), imageset.watermark_crop_width_px
-        )
-        imageset.watermark_crop_height_px = _parse_nonneg_int_or_default(
-            watermark_crop_height_var.get(), imageset.watermark_crop_height_px
-        )
 
     def on_select_imageset(name: str | None):
         commit_imageset_form()
@@ -677,34 +572,11 @@ def open_imageset_editor(
         imageset_paths.clear()
         if name is None:
             imageset_tags_var.set("")
-            watermark_var.set(False)
-            watermark_width_var.set("")
-            watermark_height_var.set("")
-            watermark_corner_var.set(translate(WATERMARK_CORNER_LABEL_TEXT["bottom-right"], language))
-            watermark_mode_var.set("mask")
-            watermark_crop_width_var.set("0")
-            watermark_crop_height_var.set("0")
-            watermark_status_var.set("")
             refresh_paths_tree()
             return
         imageset = working.imageset[name]
         imageset_tags_var.set(", ".join(imageset.tags))
         imageset_paths.extend(imageset.paths)
-        watermark_var.set(imageset.hide_watermark)
-        # Blank means "whole image" (the 1.0 default) - only show a number
-        # once the box has actually been narrowed.
-        watermark_width_var.set(
-            "" if imageset.watermark_width_percent >= 1.0 else str(round(imageset.watermark_width_percent * 100))
-        )
-        watermark_height_var.set(
-            "" if imageset.watermark_height_percent >= 1.0 else str(round(imageset.watermark_height_percent * 100))
-        )
-        corner = imageset.watermark_corner if imageset.watermark_corner in WATERMARK_CORNERS else "bottom-right"
-        watermark_corner_var.set(translate(WATERMARK_CORNER_LABEL_TEXT[corner], language))
-        watermark_mode_var.set(imageset.watermark_mode if imageset.watermark_mode in ("mask", "crop") else "mask")
-        watermark_crop_width_var.set(str(imageset.watermark_crop_width_px))
-        watermark_crop_height_var.set(str(imageset.watermark_crop_height_px))
-        watermark_status_var.set("")
         refresh_paths_tree()
 
     def on_add_imageset():
@@ -777,135 +649,6 @@ def open_imageset_editor(
         shorten=lambda p: shorten_to_location(p, working.image_locations),
         language=language,
     )
-
-    watermark_var = BooleanVar(value=False)
-    ttk.Checkbutton(
-        imageset_form,
-        text=translate("Hide watermark corner", language),
-        variable=watermark_var,
-    ).pack(anchor=W, pady=(8, 0))
-
-    watermark_size_frame = ttk.Frame(imageset_form)
-    watermark_size_frame.pack(anchor=W)
-    ttk.Label(
-        watermark_size_frame, text=translate("Watermark width % (blank = whole image):", language)
-    ).pack(side=LEFT)
-    watermark_width_var = StringVar(value="")
-    ttk.Entry(watermark_size_frame, textvariable=watermark_width_var, width=5).pack(
-        side=LEFT, padx=(4, 12)
-    )
-    ttk.Label(
-        watermark_size_frame, text=translate("Watermark height % (blank = whole image):", language)
-    ).pack(side=LEFT)
-    watermark_height_var = StringVar(value="")
-    ttk.Entry(watermark_size_frame, textvariable=watermark_height_var, width=5).pack(
-        side=LEFT, padx=(4, 0)
-    )
-
-    watermark_corner_frame = ttk.Frame(imageset_form)
-    watermark_corner_frame.pack(anchor=W, pady=(4, 0))
-    ttk.Label(watermark_corner_frame, text=translate("Watermark corner:", language)).pack(side=LEFT)
-    watermark_corner_var = StringVar(value=translate(WATERMARK_CORNER_LABEL_TEXT["bottom-right"], language))
-    ttk.OptionMenu(
-        watermark_corner_frame,
-        watermark_corner_var,
-        watermark_corner_var.get(),
-        *[translate(WATERMARK_CORNER_LABEL_TEXT[corner], language) for corner in WATERMARK_CORNERS],
-    ).pack(side=LEFT, padx=8)
-
-    # "Crop it off" is a manual fallback for imagesets where detection can
-    # never be confident (e.g. a studio backdrop that's statistically
-    # indistinguishable from the watermark everywhere nearby, not just at its
-    # edges) - a guaranteed-clean fixed pixel crop instead of a guess. Uses
-    # value="mask"/"crop" directly on the Radiobuttons (not a translated-label
-    # reverse lookup like the corner OptionMenu needs) since a Radiobutton's
-    # displayed text and its stored value are already independent.
-    watermark_mode_var = StringVar(value="mask")
-    watermark_mode_frame = ttk.Frame(imageset_form)
-    watermark_mode_frame.pack(anchor=W, pady=(4, 0))
-    ttk.Radiobutton(
-        watermark_mode_frame,
-        text=translate("Detect & remove (statistical)", language),
-        variable=watermark_mode_var,
-        value="mask",
-    ).pack(side=LEFT, padx=(0, 8))
-    ttk.Radiobutton(
-        watermark_mode_frame,
-        text=translate("Crop it off", language),
-        variable=watermark_mode_var,
-        value="crop",
-    ).pack(side=LEFT)
-
-    watermark_crop_frame = ttk.Frame(imageset_form)
-    watermark_crop_frame.pack(anchor=W, pady=(4, 0))
-    ttk.Label(watermark_crop_frame, text=translate("Crop width (px):", language)).pack(side=LEFT)
-    watermark_crop_width_var = StringVar(value="0")
-    ttk.Entry(watermark_crop_frame, textvariable=watermark_crop_width_var, width=6).pack(
-        side=LEFT, padx=(4, 12)
-    )
-    ttk.Label(watermark_crop_frame, text=translate("Crop height (px):", language)).pack(side=LEFT)
-    watermark_crop_height_var = StringVar(value="0")
-    ttk.Entry(watermark_crop_frame, textvariable=watermark_crop_height_var, width=6).pack(
-        side=LEFT, padx=(4, 0)
-    )
-
-    watermark_status_var = StringVar(value="")
-
-    def on_build_watermark_mask():
-        name = selected_imageset[0]
-        if name is None:
-            return
-        commit_imageset_form()
-        imageset = working.imageset[name]
-        if not imageset.hide_watermark:
-            watermark_status_var.set(translate("Enable 'Hide watermark corner' first.", language))
-            return
-        if imageset.watermark_mode == "crop":
-            watermark_status_var.set(
-                translate("Crop mode always applies - there's nothing to detect.", language)
-            )
-            return
-        _, warnings = build_watermark_appliers(
-            [imageset], working.image_locations, default_cache_dir(config_path)
-        )
-        if not warnings:
-            watermark_status_var.set(
-                translate("Mask built for all {count} folder(s), no issues found.", language, count=len(imageset.paths))
-            )
-        else:
-            watermark_status_var.set(
-                "\n".join(_format_watermark_warning(w, working.image_locations, language) for w in warnings)
-            )
-
-    def on_clear_watermark_cache():
-        name = selected_imageset[0]
-        if name is None:
-            return
-        commit_imageset_form()
-        imageset = working.imageset[name]
-        search_locations = [".", *working.image_locations]
-        directories = [
-            normalize_path(resolve_image_path(path, search_locations)) for path in imageset.paths
-        ]
-        clear_cache_for_directories(directories, default_cache_dir(config_path))
-        watermark_status_var.set(translate("Watermark cache cleared.", language))
-
-    watermark_button_frame = ttk.Frame(imageset_form)
-    watermark_button_frame.pack(anchor=W, pady=(8, 0))
-    ttk.Button(
-        watermark_button_frame,
-        text=translate("Build & Check Watermark Mask", language),
-        command=on_build_watermark_mask,
-    ).pack(side=LEFT, padx=(0, 4))
-    ttk.Button(
-        watermark_button_frame,
-        text=translate("Clear watermark cache", language),
-        command=on_clear_watermark_cache,
-    ).pack(side=LEFT, padx=4)
-
-    ttk.Label(
-        imageset_form, textvariable=watermark_status_var, wraplength=440, justify=LEFT
-    ).pack(anchor=W, pady=(4, 0))
 
     # --- Categories tab ---
 
@@ -1009,30 +752,6 @@ def open_imageset_editor(
     _build_error_label(window, error_var)
 
     def on_save():
-        if watermark_var.get():
-            if watermark_mode_var.get() == "crop":
-                if _parse_nonneg_int_strict(watermark_crop_width_var.get()) is None:
-                    error_var.set(
-                        translate("Crop width must be a whole number of pixels (0 or more).", language)
-                    )
-                    return
-                if _parse_nonneg_int_strict(watermark_crop_height_var.get()) is None:
-                    error_var.set(
-                        translate("Crop height must be a whole number of pixels (0 or more).", language)
-                    )
-                    return
-            else:
-                if _parse_percent_strict(watermark_width_var.get()) is None:
-                    error_var.set(
-                        translate("Watermark width must be a number between 1 and 100.", language)
-                    )
-                    return
-                if _parse_percent_strict(watermark_height_var.get()) is None:
-                    error_var.set(
-                        translate("Watermark height must be a number between 1 and 100.", language)
-                    )
-                    return
-
         commit_imageset_form()
         commit_category_form()
 

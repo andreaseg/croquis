@@ -12,8 +12,6 @@ from croquis.error_modal import show_error_modal
 from croquis.config_editor import open_options_editor, open_imageset_editor
 from croquis.theme import apply_theme
 from croquis.i18n import translate
-from croquis.watermark import build_watermark_appliers
-from croquis.watermark_cache import default_cache_dir
 
 
 @dataclass
@@ -285,11 +283,6 @@ class MainMenuApp:
             if not picked_imagesets or not picked_mode:
                 return
 
-            watermark_map, _warnings = build_watermark_appliers(
-                (self.imagesets[name] for name in picked_imagesets),
-                self.config.image_locations,
-                default_cache_dir(self.config_path),
-            )
             merged = merge_imagesets(
                 self.imagesets[name] for name in picked_imagesets
             )
@@ -313,7 +306,6 @@ class MainMenuApp:
                 self._on_exclude_image,
                 self.config.zen_mode,
                 self.config.language,
-                watermark_map,
             )
         except Exception as e:
             show_error_modal(e)

@@ -79,52 +79,6 @@ TRANSLATIONS: dict[str, str] = {
     "Remove imageset '{name}'?": "画像セット「{name}」を削除しますか？",
     "Rename imageset": "画像セット名を変更",
     "Folders:": "フォルダ:",
-    "Hide watermark corner": "透かしの角を非表示にする",
-    "Watermark width % (blank = whole image):": "透かしの幅 %（空欄で画像全体）:",
-    "Watermark height % (blank = whole image):": "透かしの高さ %（空欄で画像全体）:",
-    "Watermark width must be a number between 1 and 100.": (
-        "透かしの幅は1から100までの数値を入力してください。"
-    ),
-    "Watermark height must be a number between 1 and 100.": (
-        "透かしの高さは1から100までの数値を入力してください。"
-    ),
-    "Watermark corner:": "透かしの角:",
-    "Bottom-right": "右下",
-    "Bottom-left": "左下",
-    "Top-right": "右上",
-    "Top-left": "左上",
-    "Build & Check Watermark Mask": "透かしマスクを作成・確認",
-    "Clear watermark cache": "透かしキャッシュを削除",
-    "Enable 'Hide watermark corner' first.": "先に「透かしの角を非表示にする」を有効にしてください。",
-    "Mask built for all {count} folder(s), no issues found.": (
-        "{count} 個のフォルダすべてでマスクを作成しました。問題は見つかりませんでした。"
-    ),
-    "Watermark cache cleared.": "透かしキャッシュを削除しました。",
-    "{directory} ({bucket}): no reliable watermark found - image shown unmodified.": (
-        "{directory}（{bucket}）: 信頼できる透かしが見つかりませんでした - 画像はそのまま表示されます。"
-    ),
-    "{directory} ({bucket}): watermark may extend past the box - try a larger width %.": (
-        "{directory}（{bucket}）: 透かしが範囲外に広がっている可能性があります - 幅の%を大きくしてください。"
-    ),
-    "{directory} ({bucket}): watermark may extend past the box - try a larger height %.": (
-        "{directory}（{bucket}）: 透かしが範囲外に広がっている可能性があります - 高さの%を大きくしてください。"
-    ),
-    "landscape": "横向き",
-    "portrait": "縦向き",
-    "square": "正方形",
-    "Detect & remove (statistical)": "検出して除去（統計的）",
-    "Crop it off": "切り取る",
-    "Crop width (px):": "切り取る幅 (px):",
-    "Crop height (px):": "切り取る高さ (px):",
-    "Crop mode always applies - there's nothing to detect.": (
-        "切り取りモードは常に適用されます - 検出は行われません。"
-    ),
-    "Crop width must be a whole number of pixels (0 or more).": (
-        "切り取る幅は0以上の整数（ピクセル）で入力してください。"
-    ),
-    "Crop height must be a whole number of pixels (0 or more).": (
-        "切り取る高さは0以上の整数（ピクセル）で入力してください。"
-    ),
     "Add category": "カテゴリーを追加",
     "Category name:": "カテゴリー名:",
     "Remove category": "カテゴリーを削除",

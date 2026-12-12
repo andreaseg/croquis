@@ -1,4 +1,3 @@
-import os
 import time
 from tkinter import *
 from PIL import Image, ImageTk, ImageOps
@@ -8,7 +7,6 @@ from croquis.constants import *
 from croquis.util import *
 from croquis.model import *
 from croquis.monochrome import apply_monochrome
-from croquis.watermark import CropApplier, WatermarkApplier
 from croquis.i18n import translate
 
 
@@ -28,7 +26,6 @@ class SessionApp:
         on_exclude_image: Callable[[str], None] | None = None,
         zen_mode: bool = False,
         language: str = "en",
-        watermark_map: dict[str, WatermarkApplier | CropApplier] | None = None,
         image_pool: Iterable[str] = (),
     ):
         self.tk = tk
@@ -41,7 +38,6 @@ class SessionApp:
         self.on_exclude_image = on_exclude_image or (lambda path: None)
         self.zen_mode = zen_mode
         self.language = language
-        self.watermark_map = watermark_map or {}
         self.image_pool = list(image_pool)
         self._zen_reveal_until: float = 0.0
         self._zen_reveal_after_id: str | None = None
@@ -404,25 +400,12 @@ class SessionApp:
             self.timer += 1
             self.update_timer_text()
 
-    def _watermark_applier_for(self, path: str) -> WatermarkApplier | CropApplier | None:
-        normalized = normalize_path(path)
-        for folder, applier in self.watermark_map.items():
-            if normalized.startswith(folder + os.sep):
-                return applier
-        return None
-
     def load_image(self, path: str, mirror: bool):
         redraw = False
 
         if self.current_image != path:
             self.current_image = path
             img = Image.open(path)
-            watermark_applier = self._watermark_applier_for(path)
-            if watermark_applier is not None:
-                # Apply before mirroring - the watermark's position is fixed
-                # relative to the *source file*, and mirroring flips
-                # left/right, so applying after would target the wrong corner.
-                img = watermark_applier.apply(img)
             if mirror:
                 img = ImageOps.mirror(img)
             if self.monochrome:
@@ -525,7 +508,6 @@ def start_session(
     on_exclude_image: Callable[[str], None] | None = None,
     zen_mode: bool = False,
     language: str = "en",
-    watermark_map: dict[str, WatermarkApplier | CropApplier] | None = None,
 ):
     available_images = images_in_path(imageset.paths, locations, excluded)
     if not available_images:
@@ -562,7 +544,6 @@ def start_session(
         on_exclude_image,
         zen_mode,
         language,
-        watermark_map,
         available_images,
     )
     app.imageset = image_paths

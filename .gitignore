@@ -10,4 +10,3 @@ __pycache__
 .pytest_cache
 .ruff_cache
 dist
-.croquis_watermark_cache

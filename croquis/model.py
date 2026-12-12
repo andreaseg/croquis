@@ -9,6 +9,21 @@ from .i18n import translate
 
 import croquis.util
 
+# Fields that older config.toml files may still carry on [imageset.X] tables
+# from the removed watermark feature. Dropped on load (and so on the next
+# save) instead of crashing ImageSet(**v) with an unexpected keyword.
+REMOVED_IMAGESET_FIELDS = frozenset(
+    {
+        "hide_watermark",
+        "watermark_mode",
+        "watermark_width_percent",
+        "watermark_height_percent",
+        "watermark_corner",
+        "watermark_crop_width_px",
+        "watermark_crop_height_px",
+    }
+)
+
 @dataclass
 class Category:
     tags: list[str]
@@ -17,30 +32,6 @@ class Category:
 class ImageSet:
     tags: list[str]
     paths: list[str]
-    hide_watermark: bool = False
-    # "mask" = statistical detection/inpaint (watermark.py); "crop" = a manual
-    # fallback that just cuts the configured number of pixels off the edges
-    # nearest watermark_corner, no detection involved. For imagesets where the
-    # background is too visually consistent for cross-image variance to ever
-    # separate watermark ink from real content (confirmed possible - a plain
-    # studio backdrop can look statistically identical to a constant overlay
-    # everywhere near the watermark, not just at its edges), no box size makes
-    # detection reliable, so a guaranteed-clean manual crop is offered instead.
-    watermark_mode: str = "mask"
-    # 1.0 = search the whole image; a smaller value tightens the search box
-    # toward the configured corner. No separate "unset" representation needed -
-    # "whole image" is just the natural upper bound of these percent fields.
-    # Only used when watermark_mode == "mask".
-    watermark_width_percent: float = 1.0
-    watermark_height_percent: float = 1.0
-    watermark_corner: str = "bottom-right"
-    # Only used when watermark_mode == "crop" - pixels removed from the edges
-    # nearest watermark_corner (e.g. "bottom-right" crops watermark_crop_height_px
-    # off the bottom and watermark_crop_width_px off the right). Deliberately
-    # a fixed pixel count, not a percent - this is a manual "I measured this
-    # exactly in an image editor" fallback, not a proportional estimate.
-    watermark_crop_width_px: int = 0
-    watermark_crop_height_px: int = 0
 
 
 @dataclass
@@ -91,7 +82,10 @@ class Config:
     monochrome_default: bool = False
 
     def __post_init__(self):
-        self.imageset = {k: ImageSet(**v) for (k, v) in self.imageset.items()}
+        self.imageset = {
+            k: ImageSet(**{f: x for f, x in v.items() if f not in REMOVED_IMAGESET_FIELDS})
+            for (k, v) in self.imageset.items()
+        }
         self.mode = {k: Mode(**v) for (k, v) in self.mode.items()}
         self.category = {k: Category(**v) for (k, v) in self.category.items()}
 
