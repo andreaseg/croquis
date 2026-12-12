@@ -31,7 +31,7 @@ its note below.
 ## Commands
 
 ```sh
-poetry install --with dev   # install deps (Python 3.13–3.14, see pyproject.toml)
+poetry install --with dev   # install deps (Python 3.13–3.15, see pyproject.toml)
 poetry run croquis          # run from source (== make run)
 poetry run pytest           # run tests
 poetry run pytest croquis/tests/test_util.py::test_parse_timer  # single test
