@@ -230,6 +230,12 @@ the active screen's handlers are live).
   `toml.loads()` of whatever's on disk, so a required field with no default breaks
   loading every `config.toml` written before that field existed (this exact class of
   bug shipped once already — `category` — see git history / `DEFAULT_CONFIG` below).
+  **Keep `config.schema.json` (repo root) in sync with these dataclasses** — it's a
+  JSON Schema for hand-editing `config.toml` in VS Code via the Even Better TOML
+  extension (wired up by a `[[rule]]` in `.taplo.toml`, not a `#:schema` comment,
+  since `save_config`'s `toml.dump()` rewrites the file and drops comments).
+  Every table is `additionalProperties: false` to mirror `Foo(**v)` raising on unknown
+  keys, so a new field missing from the schema shows up as a false error in the editor.
   `keybindings: dict[str, str]` (default `dict(DEFAULT_KEYBINDINGS)`) and
   `excluded_images: list[str]` (default `[]`) follow the same rule; neither needs
   `__post_init__` handling since both are already TOML-native types that

@@ -1,0 +1,10 @@
+# Taplo / Even Better TOML configuration: validate the app's config.toml
+# against config.schema.json while hand-editing it. Paths here are relative to
+# this file. (Not a "#:schema" comment inside config.toml - the app rewrites
+# that file on save and drops comments.)
+
+[[rule]]
+include = ["config.toml"]
+
+[rule.schema]
+path = "./config.schema.json"

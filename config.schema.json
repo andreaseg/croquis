@@ -1,0 +1,139 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Croquis config.toml",
+  "description": "Configuration for Croquis. Mirrors the dataclasses in croquis/model.py - keep the two in sync.",
+  "type": "object",
+  "required": ["dimensions", "imageset", "mode", "category"],
+  "additionalProperties": false,
+  "properties": {
+    "dimensions": {
+      "description": "Initial window size, WIDTHxHEIGHT in pixels.",
+      "type": "string",
+      "pattern": "^[0-9]+x[0-9]+$",
+      "examples": ["1920x1200"]
+    },
+    "image_locations": {
+      "description": "Folders that imageset paths are resolved against, in addition to the app's own directory.",
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "excluded_images": {
+      "description": "Images permanently skipped in sessions (added via the session menu's Exclude button).",
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "zen_mode": {
+      "description": "Hide the timer/path/progress text and menu button during sessions, revealing them briefly on interaction and when time is running out.",
+      "type": "boolean",
+      "default": false
+    },
+    "theme": {
+      "description": "Menu/editor theme. \"auto\" follows the OS setting.",
+      "type": "string",
+      "enum": ["auto", "light", "dark"],
+      "default": "auto"
+    },
+    "language": {
+      "description": "UI language.",
+      "type": "string",
+      "enum": ["en", "ja"],
+      "default": "en"
+    },
+    "monochrome_default": {
+      "description": "Whether the main menu's Monochrome checkbox starts checked.",
+      "type": "boolean",
+      "default": false
+    },
+    "keybindings": {
+      "description": "Tk key names (keysyms) for session controls. Space always also opens the menu.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "menu": { "description": "Open/close the pause menu.", "type": "string", "default": "Escape" },
+        "prev": { "description": "Previous image (manual mode).", "type": "string", "default": "Left" },
+        "next": { "description": "Next image (manual mode).", "type": "string", "default": "Right" }
+      }
+    },
+    "mode": {
+      "description": "Session modes, shown as choices in the main menu.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/mode" }
+    },
+    "imageset": {
+      "description": "Named groups of reference image folders.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/imageset" }
+    },
+    "category": {
+      "description": "One-click presets that check every imageset whose tags include all of these tags.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/definitions/category" }
+    }
+  },
+  "definitions": {
+    "bool_like": {
+      "description": "A boolean, or the string \"True\"/\"False\" (any case).",
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "string", "pattern": "^([Tt][Rr][Uu][Ee]|[Ff][Aa][Ll][Ss][Ee])$" }
+      ]
+    },
+    "mode": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "timers": {
+          "description": "Space-separated durations, each like 30s or 2m, optionally repeated: 4*30s or 30s*4. Required unless manual is true.",
+          "type": "string",
+          "pattern": "^$|^([0-9]+[msMS](\\*[0-9]+)?|[0-9]+\\*[0-9]+[msMS])( ([0-9]+[msMS](\\*[0-9]+)?|[0-9]+\\*[0-9]+[msMS]))*$",
+          "examples": ["30s 30s 30s 1m 1m 1m 2m 2m 5m 10m", "4*30s 3*1m"]
+        },
+        "default": {
+          "description": "Preselect this mode in the main menu.",
+          "$ref": "#/definitions/bool_like"
+        },
+        "manual": {
+          "description": "Click/key to advance instead of a timer.",
+          "$ref": "#/definitions/bool_like"
+        },
+        "manual_limit": {
+          "description": "Maximum images in a manual session; 0 = unlimited.",
+          "type": "integer",
+          "minimum": 0,
+          "default": 0
+        }
+      }
+    },
+    "imageset": {
+      "type": "object",
+      "required": ["tags", "paths"],
+      "additionalProperties": false,
+      "properties": {
+        "tags": {
+          "description": "Tags describing the images, used by categories.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "paths": {
+          "description": "Folders (searched recursively), relative to an image location or absolute.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "category": {
+      "type": "object",
+      "required": ["tags"],
+      "additionalProperties": false,
+      "properties": {
+        "tags": {
+          "description": "Imagesets carrying all of these tags are selected.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}
