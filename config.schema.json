@@ -25,7 +25,7 @@
       "default": []
     },
     "zen_mode": {
-      "description": "Hide the timer/path/progress text and menu button during sessions, revealing them briefly on interaction and when time is running out.",
+      "description": "Hide the timer/path/progress text and menu button during sessions, revealing them briefly on interaction and when time is running out. Also hides the manual-mode prev/next buttons (use the keys).",
       "type": "boolean",
       "default": false
     },
@@ -45,6 +45,22 @@
       "description": "Whether the main menu's Monochrome checkbox starts checked.",
       "type": "boolean",
       "default": false
+    },
+    "progress_bar_height": {
+      "description": "Height in pixels of the countdown bar along the top of the screen during timed images. The image area shrinks by this much. 0 disables the bar.",
+      "type": "integer",
+      "minimum": 0,
+      "default": 5
+    },
+    "progress_bar_color": {
+      "description": "Fill color of the countdown bar (Tk color: \"#RRGGBB\" or a color name).",
+      "type": "string",
+      "default": "#A0A0A0"
+    },
+    "progress_bar_background_color": {
+      "description": "Color of the unfilled part of the countdown bar (Tk color: \"#RRGGBB\" or a color name).",
+      "type": "string",
+      "default": "#202020"
     },
     "keybindings": {
       "description": "Tk key names (keysyms) for session controls. Space always also opens the menu.",

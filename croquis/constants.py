@@ -24,6 +24,16 @@ TIMER_TEXT_COLOR = "#A0A0A0"
 PROGRESS_FONT = ("arial", 20)
 PROGRESS_TEXT_COLOR = "#A0A0A0"
 
+# Per-image countdown bar across the top of the session screen (timed images
+# only). These are the defaults for Config.progress_bar_* - the fill matches
+# the overlay text grey, the track is a near-black a step above the canvas
+# background so the unfilled part still reads as a bar.
+PROGRESS_BAR_HEIGHT = 5
+PROGRESS_BAR_COLOR = "#A0A0A0"
+PROGRESS_BAR_BACKGROUND_COLOR = "#202020"
+# Redraw interval for the bar's smooth fill (~30 fps).
+PROGRESS_BAR_REFRESH_MS = 33
+
 BUTTON_BACKGROUND_COLOR = "#303030"
 BUTTON_TEXT_COLOR = "#FFFCE9"
 BUTTON_FONT = ("arial", 12)
@@ -97,6 +107,9 @@ zen_mode = false
 theme = "auto"
 language = "en"
 monochrome_default = false
+progress_bar_height = 5
+progress_bar_color = "#A0A0A0"
+progress_bar_background_color = "#202020"
 
 [keybindings]
 menu = "Escape"

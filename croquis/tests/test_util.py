@@ -2,6 +2,7 @@ import os
 import pytest
 
 from croquis.util import (
+    progress_bar_fraction,
     parse_timer,
     scale_rect_to_bounds,
     resolve_image_path,
@@ -201,3 +202,21 @@ def test_normalize_path_is_case_insensitive(tmp_path):
 )
 def test_zen_reveal_threshold(image_duration: int, expected_reveal_seconds: int):
     assert zen_reveal_threshold(image_duration) == expected_reveal_seconds
+
+
+@pytest.mark.parametrize(
+    "total,remaining,sub_second,expected",
+    [
+        (9, 9, 0.0, 0.0),  # image just appeared
+        (9, 9, 0.5, 0.05),  # smooth between ticks
+        (9, 4, 0.0, 0.5),
+        (9, 0, 1.0, 1.0),  # full exactly as the image changes
+        (9, 0, 5.0, 1.0),  # sub_second clamped
+        (9, 12, 0.0, 0.0),  # never negative
+        (39, 34, 0.0, 0.125),  # after Extend Timer: recalculated on the new total
+    ],
+)
+def test_progress_bar_fraction(total, remaining, sub_second, expected):
+    assert progress_bar_fraction(total, remaining, sub_second) == pytest.approx(
+        expected
+    )

@@ -75,6 +75,23 @@ def zen_reveal_threshold(image_duration: int) -> int:
     return ZEN_REVEAL_FALLBACK_SECONDS
 
 
+def progress_bar_fraction(
+    total_seconds: int, remaining_seconds: int, sub_second: float
+) -> float:
+    """How full (0.0-1.0) an image's countdown bar should be.
+
+    The session timer counts total_seconds down to 0 and advances one tick
+    *after* showing 0, so an image is on screen for total_seconds + 1 ticks -
+    the bar spans all of them, so it reaches full exactly as the image
+    changes. sub_second is how far (0.0-1.0) into the current tick we are,
+    which is what makes the fill smooth between whole-second ticks."""
+    span = total_seconds + 1
+    if span <= 0:
+        return 0.0
+    elapsed = total_seconds - remaining_seconds + min(max(sub_second, 0.0), 1.0)
+    return min(max(elapsed / span, 0.0), 1.0)
+
+
 def shorten_to_location(path: str, locations: Iterable[str]) -> str:
     abs_path = os.path.abspath(path)
     candidates = [path]

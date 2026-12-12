@@ -27,6 +27,7 @@ class SessionApp:
         zen_mode: bool = False,
         language: str = "en",
         image_pool: Iterable[str] = (),
+        progress_bar_height: int = 0,
     ):
         self.tk = tk
         self.timer = SessionApp.NOT_SET
@@ -42,6 +43,17 @@ class SessionApp:
         self._zen_reveal_until: float = 0.0
         self._zen_reveal_after_id: str | None = None
         self._tick_after_id: str | None = None
+        # Countdown bar state. The bar only exists for timed sessions, so in
+        # manual mode its height is 0 and the image keeps the full screen.
+        self.progress_bar_height = 0 if manual else max(0, int(progress_bar_height))
+        self._progress_bar_after_id: str | None = None
+        # Current image's full duration, including any Extend Timer seconds.
+        self._bar_total = 0
+        # monotonic() when the current whole-second tick began; the bar
+        # interpolates between ticks from this. While paused, the fraction of
+        # the tick already elapsed is frozen in _paused_sub_second instead.
+        self._second_started_at = 0.0
+        self._paused_sub_second = 0.0
         self.index = SessionApp.NOT_SET
         self.imageset: list[tuple[str, int, bool]] | None = None
         self.canvas: Canvas | None = canvas
@@ -52,6 +64,8 @@ class SessionApp:
         self.progress_widget_shadow: int | None = None
         self.timer_widget: int | None = None
         self.timer_widget_shadow: int | None = None
+        self.progress_bar_background_widget: int | None = None
+        self.progress_bar_widget: int | None = None
         self.image_widget: int | None = None
         self.menu_button_widget: int | None = None
         self.resume_button_widget: int | None = None
@@ -104,15 +118,72 @@ class SessionApp:
 
         if not self.is_paused:
             self.timer = max(self.timer - 1, SessionApp.NOT_SET)
+            self._second_started_at = time.monotonic()
 
         if self.timer == SessionApp.NOT_SET:
             self.go_to_image(self.index + 1)
 
         self.update_timer_text()
         self._apply_zen_visibility()
+        self._update_progress_bar()
 
         if not self.has_ended:
-            self._tick_after_id = self.tk.after(1000, self.tick)
+            self._schedule_tick(1000)
+
+    @property
+    def shows_prev_next(self) -> bool:
+        """The on-screen prev/next buttons: manual mode only, and never in Zen
+        mode, which is keyboard-driven (the prev/next keys still work)."""
+        return self.is_manual and not self.zen_mode
+
+    def _schedule_tick(self, delay_ms: float):
+        """(Re)schedule the next tick(), replacing any pending one - so
+        realigning the tick phase (new image, resume from pause) never leaves
+        two tick chains running."""
+        if self._tick_after_id is not None:
+            self.tk.after_cancel(self._tick_after_id)
+        self._tick_after_id = self.tk.after(max(1, int(delay_ms)), self.tick)
+
+    def _sub_second(self) -> float:
+        if self.is_paused:
+            return self._paused_sub_second
+        return min(max(time.monotonic() - self._second_started_at, 0.0), 1.0)
+
+    def _timed_image_shown(self) -> bool:
+        return (
+            not self.is_manual
+            and self.imageset is not None
+            and 0 <= self.index < len(self.imageset)
+            and self.timer != SessionApp.NOT_SET
+        )
+
+    def _update_progress_bar(self):
+        if self.has_ended or self.progress_bar_height <= 0:
+            return
+        if not self._timed_image_shown():
+            self.canvas.itemconfigure(self.progress_bar_background_widget, state=HIDDEN)
+            self.canvas.itemconfigure(self.progress_bar_widget, state=HIDDEN)
+            return
+        fraction = progress_bar_fraction(
+            self._bar_total, self.timer, self._sub_second()
+        )
+        self.canvas.coords(
+            self.progress_bar_widget,
+            0,
+            0,
+            self.width * fraction,
+            self.progress_bar_height,
+        )
+        self.canvas.itemconfigure(self.progress_bar_background_widget, state=NORMAL)
+        self.canvas.itemconfigure(self.progress_bar_widget, state=NORMAL)
+
+    def _progress_bar_loop(self):
+        if self.has_ended:
+            return
+        self._update_progress_bar()
+        self._progress_bar_after_id = self.tk.after(
+            PROGRESS_BAR_REFRESH_MS, self._progress_bar_loop
+        )
 
     def update_timer_text(self):
         if (
@@ -225,9 +296,17 @@ class SessionApp:
         self.canvas.coords(
             self.timer_widget_shadow,
             width / 2 + TEXT_SHADOW_OFFSET,
-            12 + TEXT_SHADOW_OFFSET,
+            12 + self.progress_bar_height + TEXT_SHADOW_OFFSET,
         )
-        self.canvas.coords(self.timer_widget, width / 2, 12)
+        self.canvas.coords(self.timer_widget, width / 2, 12 + self.progress_bar_height)
+        self.canvas.coords(
+            self.progress_bar_background_widget,
+            0,
+            0,
+            width,
+            self.progress_bar_height,
+        )
+        self._update_progress_bar()
         self.canvas.coords(
             self.prev_widget,
             width / 2 - BUTTON_POSITION_OFFSET,
@@ -283,14 +362,25 @@ class SessionApp:
             self.canvas.itemconfigure(self.path_widget_shadow, text="")
             self.canvas.itemconfigure(self.end_of_sequence_text_widget, state=NORMAL)
             self.canvas.itemconfigure(self.restart_widget, state=NORMAL)
+            # Nothing left to step through - the end screen's own "Back to
+            # menu" button is the only control.
+            self.canvas.itemconfigure(self.prev_widget, state=HIDDEN)
+            self.canvas.itemconfigure(self.next_widget, state=HIDDEN)
             self.timer = SessionApp.NOT_SET
             self.current_image = None
+            self._update_progress_bar()
             return False
 
-        path, time, is_mirrored = self.imageset[new_index]
+        path, duration, is_mirrored = self.imageset[new_index]
 
         if new_index != previous_index or force_reload:
-            self.timer = time
+            self.timer = duration
+            self._bar_total = duration
+            self._second_started_at = time.monotonic()
+            if not self.is_manual:
+                # Start the new image's first second now, rather than at
+                # whatever phase the running tick chain happens to be in.
+                self._schedule_tick(1000)
             self.zen_reveal()
 
         display_path = shorten_to_location(path, self.locations)
@@ -306,7 +396,14 @@ class SessionApp:
         self.canvas.itemconfigure(self.progress_widget_shadow, text=progress_text)
         self.canvas.itemconfigure(self.end_of_sequence_text_widget, state=HIDDEN)
         self.canvas.itemconfigure(self.restart_widget, state=HIDDEN)
+        if self.shows_prev_next and not self.is_paused:
+            # Re-show after the end screen hid them (the prev key still steps
+            # back from it). Not while paused - a resize redraw goes through
+            # here too, and the open menu keeps them hidden.
+            self.canvas.itemconfigure(self.prev_widget, state=NORMAL)
+            self.canvas.itemconfigure(self.next_widget, state=NORMAL)
         self.load_image(path, is_mirrored)
+        self._update_progress_bar()
 
         return True
 
@@ -320,6 +417,7 @@ class SessionApp:
 
     def open_menu(self):
         print("OPEN MENU")
+        self._paused_sub_second = self._sub_second()
         self.is_paused = True
         self.canvas.itemconfigure(self.pause_background_widget, state=NORMAL)
         self.canvas.itemconfigure(self.pause_text_widget, state=NORMAL)
@@ -335,7 +433,15 @@ class SessionApp:
 
     def close_menu(self):
         print("CLOSE MENU")
+        was_paused = self.is_paused
         self.is_paused = False
+        if was_paused and self._timed_image_shown():
+            # Resume mid-second where pause left off: the bar continues from
+            # the same spot and the next tick lands after the remainder of
+            # the interrupted second, not at an arbitrary phase.
+            self._second_started_at = time.monotonic() - self._paused_sub_second
+            self._schedule_tick((1.0 - self._paused_sub_second) * 1000)
+            self._update_progress_bar()
         self.canvas.itemconfigure(self.pause_background_widget, state=HIDDEN)
         self.canvas.itemconfigure(self.pause_text_widget, state=HIDDEN)
         self.canvas.itemconfigure(self.resume_button_widget, state=HIDDEN)
@@ -346,7 +452,7 @@ class SessionApp:
         self.canvas.itemconfigure(
             self.menu_button_widget, state=HIDDEN if self.zen_mode else NORMAL
         )
-        if self.is_manual:
+        if self.shows_prev_next:
             self.canvas.itemconfigure(self.prev_widget, state=NORMAL)
             self.canvas.itemconfigure(self.next_widget, state=NORMAL)
         self.zen_reveal()
@@ -374,7 +480,9 @@ class SessionApp:
     def extend_timer(self):
         print("EXTEND TIMER")
         self.timer += EXTEND_TIMER_SECONDS
+        self._bar_total += EXTEND_TIMER_SECONDS
         self.update_timer_text()
+        self._update_progress_bar()
         self.zen_reveal()
 
     def quit_session(self):
@@ -416,8 +524,12 @@ class SessionApp:
         else:
             img = self._image_file
 
+        # The countdown bar (if any) owns the top strip; the image fits in
+        # the area below it, touching it with no gap.
+        top = self.progress_bar_height
+        available_height = max(1, self.height - top)
         rescale = scale_rect_to_bounds(
-            (img.width, img.height), (self.width, self.height)
+            (img.width, img.height), (self.width, available_height)
         )
         mirror = -1 if mirror else 1
         scaled_image = (int(img.width * rescale), int(img.height * rescale))
@@ -436,7 +548,7 @@ class SessionApp:
 
             self.image_widget = self.canvas.create_image(
                 (self.width - img.width) / 2,
-                (self.height - img.height) / 2,
+                top + (available_height - img.height) / 2,
                 image=self._image_handle,
                 anchor="nw",
             )
@@ -449,6 +561,9 @@ class SessionApp:
         if self._tick_after_id is not None:
             self.tk.after_cancel(self._tick_after_id)
             self._tick_after_id = None
+        if self._progress_bar_after_id is not None:
+            self.tk.after_cancel(self._progress_bar_after_id)
+            self._progress_bar_after_id = None
         # Unbind everything __init__ bound on tk - the same class of bug as
         # the tick() fix above, but via event bindings instead of an after()
         # timer: MainMenuApp never rebinds any of these, so left alone they
@@ -473,6 +588,8 @@ class SessionApp:
         self.canvas.delete(self.progress_widget_shadow)
         self.canvas.delete(self.timer_widget)
         self.canvas.delete(self.timer_widget_shadow)
+        self.canvas.delete(self.progress_bar_background_widget)
+        self.canvas.delete(self.progress_bar_widget)
         self.canvas.delete(self.image_widget)
         self.canvas.delete(self.menu_button_widget)
         self.canvas.delete(self.resume_button_widget)
@@ -508,6 +625,9 @@ def start_session(
     on_exclude_image: Callable[[str], None] | None = None,
     zen_mode: bool = False,
     language: str = "en",
+    progress_bar_height: int = PROGRESS_BAR_HEIGHT,
+    progress_bar_color: str = PROGRESS_BAR_COLOR,
+    progress_bar_background_color: str = PROGRESS_BAR_BACKGROUND_COLOR,
 ):
     available_images = images_in_path(imageset.paths, locations, excluded)
     if not available_images:
@@ -545,6 +665,7 @@ def start_session(
         zen_mode,
         language,
         available_images,
+        progress_bar_height,
     )
     app.imageset = image_paths
     app.main_menu_callback = callback
@@ -573,6 +694,30 @@ def start_session(
     )
     app.restart_widget = canvas.create_window(
         width / 2, height / 2 + 80, anchor="s", window=btn, state=HIDDEN
+    )
+
+    # Created before the pause overlay so the overlay covers it. Hidden until
+    # a timed image is on screen (_update_progress_bar() decides).
+    bar_height = app.progress_bar_height
+    app.progress_bar_background_widget = canvas.create_rectangle(
+        0,
+        0,
+        width,
+        bar_height,
+        fill=_valid_color(
+            tk, progress_bar_background_color, PROGRESS_BAR_BACKGROUND_COLOR
+        ),
+        width=0,
+        state=HIDDEN,
+    )
+    app.progress_bar_widget = canvas.create_rectangle(
+        0,
+        0,
+        0,
+        bar_height,
+        fill=_valid_color(tk, progress_bar_color, PROGRESS_BAR_COLOR),
+        width=0,
+        state=HIDDEN,
     )
 
     app.pause_background_widget = canvas.create_rectangle(
@@ -619,17 +764,17 @@ def start_session(
     )
     app.timer_widget_shadow = canvas.create_text(
         width / 2 + TEXT_SHADOW_OFFSET,
-        12 + TEXT_SHADOW_OFFSET,
+        12 + bar_height + TEXT_SHADOW_OFFSET,
         font=TIMER_FONT,
         fill=TEXT_SHADOW_COLOR,
         anchor="n",
     )
     app.timer_widget = canvas.create_text(
-        width / 2, 12, font=TIMER_FONT, fill=TIMER_TEXT_COLOR, anchor="n"
+        width / 2, 12 + bar_height, font=TIMER_FONT, fill=TIMER_TEXT_COLOR, anchor="n"
     )
 
     # ⏪⏩☰
-    prev_next_state = NORMAL if mode.manual else HIDDEN
+    prev_next_state = NORMAL if app.shows_prev_next else HIDDEN
 
     btn = Button(
         tk,
@@ -734,3 +879,16 @@ def start_session(
     else:
         app.redraw(width, height)
         app.tick()
+        if app.progress_bar_height > 0:
+            app._progress_bar_loop()
+
+
+def _valid_color(tk: Tk, color: str, fallback: str) -> str:
+    """config.toml colors are hand-edited and unvalidated; a typo shouldn't
+    crash session start, so fall back to the default instead."""
+    try:
+        tk.winfo_rgb(color)
+        return color
+    except (TclError, TypeError):
+        print(f"WARNING: invalid color {color!r}, using {fallback}")
+        return fallback

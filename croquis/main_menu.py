@@ -306,6 +306,9 @@ class MainMenuApp:
                 self._on_exclude_image,
                 self.config.zen_mode,
                 self.config.language,
+                progress_bar_height=self.config.progress_bar_height,
+                progress_bar_color=self.config.progress_bar_color,
+                progress_bar_background_color=self.config.progress_bar_background_color,
             )
         except Exception as e:
             show_error_modal(e)

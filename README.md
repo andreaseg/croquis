@@ -40,9 +40,9 @@ controls.
   default, so nothing but the reference image is on screen. They flash back on for a
   few seconds whenever something changes (a new image, unpausing, extending the timer),
   and the countdown reappears on its own once an image is running low on time. Enable
-  it via **Options... → General**. In manual/classroom mode, the prev/next buttons stay
-  visible regardless — Zen mode only hides ambient status text, not your only way to
-  advance.
+  it via **Options... → General**. In manual/classroom mode Zen mode also hides the
+  ⏪/⏩ buttons for the whole session; step through images with the prev/next keys
+  (Left/Right by default).
 - **Random mirroring** of images during a session.
 - **Language** — English or Japanese, switchable from **Options... → General**
   (applies immediately, no restart needed).
@@ -89,6 +89,13 @@ every artist's image library is different. Example:
 ```toml
 dimensions = "1920x1200"
 image_locations = ["images", "D:/ReferenceLibrary"]
+zen_mode = false
+theme = "auto"
+language = "en"
+monochrome_default = false
+progress_bar_height = 5
+progress_bar_color = "#A0A0A0"
+progress_bar_background_color = "#202020"
 
 [mode.Classic]
 default = "True"
@@ -111,10 +118,6 @@ menu = "Escape"
 prev = "Left"
 next = "Right"
 
-zen_mode = false
-theme = "auto"
-language = "en"
-monochrome_default = false
 ```
 
 - **`image_locations`** — base folders to search for image set paths, in order. The
@@ -139,7 +142,7 @@ monochrome_default = false
   Populated via "Skip / Exclude Image" in the in-session menu; edit or clear it by hand
   to bring an image back.
 - **`zen_mode`** — hide the session's timer/path/progress text and menu button until
-  something changes. Editable via **Options... → General**; defaults to `false`.
+  something changes, and the manual-mode ⏪/⏩ buttons entirely (use the keys). Editable via **Options... → General**; defaults to `false`.
 - **`theme`** — `"auto"` (follow the OS setting), `"light"`, or `"dark"`. Editable via
   **Options... → General**; defaults to `"auto"`.
 - **`language`** — `"en"` or `"ja"`. Editable via **Options... → General**; defaults to
@@ -147,6 +150,13 @@ monochrome_default = false
   AI-translated and haven't been reviewed by a native speaker.
 - **`monochrome_default`** — whether the main menu's Monochrome checkbox starts
   checked. Editable via **Options... → General**; defaults to `false`.
+- **`progress_bar_height`** — height in pixels of the countdown bar along the top of
+  the screen, which fills left to right over each timed image (and pauses with the
+  session). The image is shown below it, so the image area shrinks by this much.
+  Manual sessions have no bar. `0` turns it off; defaults to `5`.
+- **`progress_bar_color`** / **`progress_bar_background_color`** — the bar's fill and
+  unfilled-track colors (`"#RRGGBB"` or a Tk color name); default to `"#A0A0A0"` and
+  `"#202020"`. An invalid color falls back to the default.
 
 ## Building the executable
 

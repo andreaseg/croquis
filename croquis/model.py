@@ -4,7 +4,12 @@ import toml
 from dataclasses import dataclass, asdict, field
 from typing import Iterable
 from .util import parse_bool, format_time, sort_tags
-from .constants import DEFAULT_KEYBINDINGS
+from .constants import (
+    DEFAULT_KEYBINDINGS,
+    PROGRESS_BAR_HEIGHT,
+    PROGRESS_BAR_COLOR,
+    PROGRESS_BAR_BACKGROUND_COLOR,
+)
 from .i18n import translate
 
 import croquis.util
@@ -80,6 +85,9 @@ class Config:
     theme: str = "auto"
     language: str = "en"
     monochrome_default: bool = False
+    progress_bar_height: int = PROGRESS_BAR_HEIGHT
+    progress_bar_color: str = PROGRESS_BAR_COLOR
+    progress_bar_background_color: str = PROGRESS_BAR_BACKGROUND_COLOR
 
     def __post_init__(self):
         self.imageset = {

@@ -123,6 +123,9 @@ def _start():
                 on_exclude_image,
                 config.zen_mode,
                 config.language,
+                progress_bar_height=config.progress_bar_height,
+                progress_bar_color=config.progress_bar_color,
+                progress_bar_background_color=config.progress_bar_background_color,
             )
 
         elif action == "main_menu":

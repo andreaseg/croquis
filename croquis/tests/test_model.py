@@ -160,6 +160,9 @@ def test_config_loads_with_defaults_when_keybindings_and_excluded_images_missing
     assert loaded.theme == "auto"
     assert loaded.language == "en"
     assert loaded.monochrome_default is False
+    assert loaded.progress_bar_height == 5
+    assert loaded.progress_bar_color == "#A0A0A0"
+    assert loaded.progress_bar_background_color == "#202020"
 
 
 def test_zen_mode_round_trips(tmp_path):
@@ -208,6 +211,22 @@ def test_monochrome_default_round_trips(tmp_path):
 
     assert loaded == config
     assert loaded.monochrome_default is True
+
+
+def test_progress_bar_settings_round_trip(tmp_path):
+    config = make_config()
+    config.progress_bar_height = 12
+    config.progress_bar_color = "#FF0000"
+    config.progress_bar_background_color = "black"
+    path = str(tmp_path / "config.toml")
+
+    save_config(config, path)
+    loaded = load_config(path)
+
+    assert loaded == config
+    assert loaded.progress_bar_height == 12
+    assert loaded.progress_bar_color == "#FF0000"
+    assert loaded.progress_bar_background_color == "black"
 
 
 def test_config_drops_removed_watermark_fields_on_load(tmp_path):
